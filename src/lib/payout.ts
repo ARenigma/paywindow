@@ -1,6 +1,10 @@
 import type { CashTimeline, PayoutReceipt, PlatformPayout } from "@/lib/types";
 
-const CREATOR_FEE_RATE = 0.1;
+export const CREATOR_FEE_RATE = 0.1;
+
+export function creatorFeeLabel(): string {
+  return `minus ${CREATOR_FEE_RATE * 100}% fee`;
+}
 const CPM_EARNING_DAYS = 7;
 const HOLD_DAYS = 3;
 const WITHDRAW_BUSINESS_DAYS_MIN = 3;
