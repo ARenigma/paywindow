@@ -33,12 +33,57 @@
   --font-mono: ui-monospace, "SF Mono", monospace;
 }
 
+html {
+  cursor: default;
+}
+
 body {
   background: var(--canvas);
   color: var(--foreground);
+  cursor: default;
   font-family: var(--font-jakarta), system-ui, sans-serif;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Default arrow on the page; hand pointer on every click target */
+button:not(:disabled),
+[type="button"]:not(:disabled),
+[type="submit"]:not(:disabled),
+[type="reset"]:not(:disabled),
+a[href],
+[role="button"]:not([aria-disabled="true"]),
+label[for],
+select:not(:disabled),
+summary,
+input[type="range"],
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled),
+.touch-target,
+.feed-card,
+.btn-lime,
+.pill-pop {
+  cursor: pointer;
+}
+
+button:disabled,
+[type="submit"]:disabled,
+[type="button"]:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}
+
+input[type="email"],
+input[type="url"],
+input[type="number"],
+input[type="search"],
+input[type="tel"],
+input[type="password"],
+input[type="text"],
+textarea {
+  cursor: text;
 }
 
 .page-canvas {
