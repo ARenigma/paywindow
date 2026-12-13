@@ -10,10 +10,8 @@ import {
 } from "react";
 import { trackEvent } from "@/components/analytics-tracker";
 import { BrandMark } from "@/components/brand-mark";
-import { CelebrationBurst } from "@/components/celebration-burst";
 import { HealthBadgePill } from "@/components/health-badge";
 import { PayoutHeroSkeleton } from "@/components/payout-hero-skeleton";
-import { JackpotFlash } from "@/components/jackpot-flash";
 import { PayoutMeter } from "@/components/payout-meter";
 import { PoolsPanel, PoolsSheet } from "@/components/pools-sheet";
 import { QuestStrip } from "@/components/quest-strip";
@@ -118,23 +116,22 @@ export function PayWindowApp({
   const [waitlistMessage, setWaitlistMessage] = useState<string | null>(null);
   const [waitlistSubmitting, setWaitlistSubmitting] = useState(false);
   const [activePoolId, setActivePoolId] = useState<string | null>(null);
-  const [celebrateBurst, setCelebrateBurst] = useState(false);
+  const [heroPulse, setHeroPulse] = useState<"success" | "jackpot" | null>(null);
   const [floatingDelta, setFloatingDelta] = useState<number | null>(null);
-  const [jackpotFlash, setJackpotFlash] = useState(false);
   const [waitlistSuccess, setWaitlistSuccess] = useState(false);
   const prevNetRef = useRef<number | null>(null);
   const wasMaxedRef = useRef(false);
   const haptics = useHaptics();
 
-  const triggerBurst = useCallback(() => {
-    setCelebrateBurst(true);
-    window.setTimeout(() => setCelebrateBurst(false), 800);
+  const triggerHeroPulse = useCallback((kind: "success" | "jackpot") => {
+    setHeroPulse(kind);
+    window.setTimeout(() => setHeroPulse(null), kind === "jackpot" ? 720 : 520);
   }, []);
 
   const triggerCelebrate = useCallback(() => {
-    triggerBurst();
+    triggerHeroPulse("success");
     haptics.success();
-  }, [haptics, triggerBurst]);
+  }, [haptics, triggerHeroPulse]);
 
   const inspect = useCallback(async (url: string, views: number) => {
     if (!url.trim()) {
@@ -325,15 +322,13 @@ export function PayWindowApp({
     }
     if (power.fill >= 0.99 && !wasMaxedRef.current) {
       wasMaxedRef.current = true;
-      setJackpotFlash(true);
-      triggerBurst();
+      triggerHeroPulse("jackpot");
       haptics.jackpot();
-      window.setTimeout(() => setJackpotFlash(false), 1100);
     }
     if (power.fill < 0.92) {
       wasMaxedRef.current = false;
     }
-  }, [haptics, power, triggerBurst]);
+  }, [haptics, power, triggerHeroPulse]);
 
   const readyToClip = analytics?.health === "HEALTHY";
 
@@ -418,12 +413,15 @@ export function PayWindowApp({
 
             <section
               ref={heroRef}
-              className={`hero-card hero-card-compact rounded-[1.35rem] p-4 md:rounded-3xl md:p-7 hero-card-${verdictTone} ${live ? "hero-card-loaded" : ""} relative overflow-hidden`}
+              className={`hero-card hero-card-compact rounded-[1.35rem] p-4 md:rounded-3xl md:p-7 hero-card-${verdictTone} ${live ? "hero-card-loaded" : ""} ${heroPulse === "success" ? "hero-pulse-success" : ""} ${heroPulse === "jackpot" ? "hero-pulse-jackpot" : ""} relative overflow-hidden`}
               aria-live="polite"
             >
           <div className={`hero-ambient hero-ambient-${verdictTone}`} aria-hidden />
-          <CelebrationBurst active={celebrateBurst} />
-          <JackpotFlash active={jackpotFlash} />
+          {heroPulse === "jackpot" ? (
+            <p className="sr-only" role="status">
+              Max payout unlocked
+            </p>
+          ) : null}
           {live && campaign && analytics && receipt && timeline ? (
             <>
               <div className="flex flex-wrap items-start justify-between gap-3">

@@ -27,7 +27,7 @@ Plain English verdicts: `DEAD POOL — SKIP`, `SUPER CROWDED`, `WORTH CLIPPING`.
 
 ## Motion & touch
 
-- Animated payout count-up, floating `+$` deltas, celebration burst, jackpot flash at max clip power.
+- Animated payout count-up, floating `+$` deltas, single hero ring pulse on load (no particle burst), subtle jackpot ring at max clip power.
 - Haptics via `navigator.vibrate` where supported (selection, success, jackpot, error); disabled when `prefers-reduced-motion`.
 - Mobile: fixed `100svh` app shell (no infinite page scroll); pools live in bottom sheet + desktop rail. Dock shows browse pools + live take-home. Views slider sits directly under the hero amount.
 - Quest strip (Adapty-style checklist): pick pool → set views → ready to clip.
