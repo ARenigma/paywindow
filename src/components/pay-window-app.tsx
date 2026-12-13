@@ -13,7 +13,9 @@ import { BrandMark } from "@/components/brand-mark";
 import { HealthBadgePill } from "@/components/health-badge";
 import { PayoutHeroSkeleton } from "@/components/payout-hero-skeleton";
 import { PayoutMeter } from "@/components/payout-meter";
-import { PoolsPanel, PoolsSheet } from "@/components/pools-sheet";
+import { PoolsPanel, PoolsSheet, type FilterKey } from "@/components/pools-sheet";
+import { SegmentedControl, type SegmentOption } from "@/components/segmented-control";
+import { SheetRoot } from "@/components/sheet-root";
 import { QuestStrip } from "@/components/quest-strip";
 import { useAnimatedNumber } from "@/hooks/use-animated-number";
 import { useHaptics } from "@/hooks/use-haptics";
@@ -35,8 +37,6 @@ import { calculatePayoutReceipt, creatorFeeLabel } from "@/lib/payout";
 import type { HealthBadge, ParsedCampaign } from "@/lib/types";
 import { verdictCheer, verdictForHealth } from "@/lib/verdict";
 
-type FilterKey = "all" | "worth" | "skip";
-
 interface InspectResponse {
   campaign: ParsedCampaign;
   analytics: {
@@ -57,6 +57,27 @@ const VIEW_PRESETS = [
   { label: "500K", value: 500_000 },
   { label: "1M", value: 1_000_000 },
 ] as const;
+
+const PRESET_SEGMENTS: readonly SegmentOption<string>[] = VIEW_PRESETS.map(
+  (preset) => ({
+    value: String(preset.value),
+    label: preset.label,
+  }),
+);
+
+function closestPresetValue(views: number): number {
+  let closest: number = VIEW_PRESETS[0].value;
+  let closestLogDelta = Infinity;
+  const logViews = Math.log(views);
+  for (const preset of VIEW_PRESETS) {
+    const delta = Math.abs(Math.log(preset.value) - logViews);
+    if (delta < closestLogDelta) {
+      closestLogDelta = delta;
+      closest = preset.value;
+    }
+  }
+  return closest;
+}
 
 const SLIDER_MIN = 5_000;
 const SLIDER_MAX = 2_000_000;
@@ -101,6 +122,7 @@ export function PayWindowApp({
 }: PayWindowAppProps) {
   const heroRef = useRef<HTMLDivElement>(null);
   const bootedRef = useRef(false);
+  const [heroEnterDone, setHeroEnterDone] = useState(false);
 
   const [campaignUrl, setCampaignUrl] = useState("");
   const [expectedViews, setExpectedViews] = useState(100_000);
@@ -399,7 +421,7 @@ export function PayWindowApp({
                 <button
                   type="submit"
                   disabled={loading || !campaignUrl.trim()}
-                  className="btn-lime touch-target shrink-0 rounded-2xl bg-lime px-4 text-sm font-bold text-black hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="btn-lime btn-press touch-target shrink-0 rounded-2xl bg-lime px-4 text-sm font-bold text-black hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {loading ? "…" : "Go →"}
                 </button>
@@ -413,7 +435,12 @@ export function PayWindowApp({
 
             <section
               ref={heroRef}
-              className={`hero-card hero-card-compact rounded-[1.35rem] p-4 md:rounded-3xl md:p-7 hero-card-${verdictTone} ${live ? "hero-card-loaded" : ""} ${heroPulse === "success" ? "hero-pulse-success" : ""} ${heroPulse === "jackpot" ? "hero-pulse-jackpot" : ""} relative overflow-hidden`}
+              className={`hero-card hero-card-compact rounded-[1.35rem] p-4 md:rounded-3xl md:p-7 hero-card-${verdictTone} ${live && !heroEnterDone ? "hero-card-loaded" : ""} ${heroPulse === "success" ? "hero-pulse-success" : ""} ${heroPulse === "jackpot" ? "hero-pulse-jackpot" : ""} relative overflow-hidden`}
+              onAnimationEnd={(event) => {
+                if (event.animationName === "hero-enter") {
+                  setHeroEnterDone(true);
+                }
+              }}
               aria-live="polite"
             >
           <div className={`hero-ambient hero-ambient-${verdictTone}`} aria-hidden />
@@ -516,7 +543,7 @@ export function PayWindowApp({
           >
             <button
               type="button"
-              className="app-dock-btn touch-target flex-1"
+              className="app-dock-btn btn-press touch-target flex-1"
               onClick={() => {
                 haptics.light();
                 setPoolsOpen(true);
@@ -543,7 +570,7 @@ export function PayWindowApp({
             activePoolId={activePoolId}
             onSelect={pickPool}
             indexHint={poolsIndexHint}
-            className="glass-panel-soft min-h-0 flex-1 rounded-3xl p-5"
+            className="surface-panel min-h-0 flex-1 rounded-3xl p-5"
           />
         </aside>
       </div>
@@ -559,8 +586,8 @@ export function PayWindowApp({
         indexHint={poolsIndexHint}
       />
 
-      {waitlistOpen && (
-        <WaitlistModal
+      <WaitlistModal
+          open={waitlistOpen}
           waitlistEmail={waitlistEmail}
           setWaitlistEmail={setWaitlistEmail}
           waitlistUrl={waitlistUrl}
@@ -572,7 +599,6 @@ export function PayWindowApp({
           onClose={() => setWaitlistOpen(false)}
           onSubmit={submitWaitlist}
         />
-      )}
 
     </div>
   );
@@ -683,27 +709,20 @@ function CardViewsPicker({
         }
         aria-label="Expected views slider"
       />
-      <div className="mt-2 flex flex-wrap gap-2">
-        {VIEW_PRESETS.map((preset) => (
-          <button
-            key={preset.label}
-            type="button"
-            onClick={() => bumpViews(preset.value)}
-            className={`pill-pop touch-target rounded-full px-3.5 py-2 text-xs font-bold tabular-nums active:scale-95 ${
-              expectedViews === preset.value
-                ? "pill-pop-active bg-lime text-black"
-                : "bg-white/10 text-muted hover:text-foreground"
-            }`}
-          >
-            {preset.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        className="mt-2 w-full"
+        options={PRESET_SEGMENTS}
+        value={String(closestPresetValue(expectedViews))}
+        isSelected={(optionValue) => expectedViews === Number(optionValue)}
+        onChange={(optionValue) => bumpViews(Number(optionValue))}
+        ariaLabel="Expected views presets"
+      />
     </div>
   );
 }
 
 function WaitlistModal({
+  open,
   waitlistEmail,
   setWaitlistEmail,
   waitlistUrl,
@@ -715,6 +734,7 @@ function WaitlistModal({
   onClose,
   onSubmit,
 }: {
+  open: boolean;
   waitlistEmail: string;
   setWaitlistEmail: (value: string) => void;
   waitlistUrl: string;
@@ -727,17 +747,19 @@ function WaitlistModal({
   onSubmit: (event: React.FormEvent) => void;
 }) {
   return (
-    <div className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-4">
-      <form
-        className="sheet-panel glass-panel w-full max-w-md rounded-t-[1.75rem] p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:rounded-3xl"
-        onSubmit={onSubmit}
-      >
+    <SheetRoot
+      open={open}
+      onClose={onClose}
+      labelledBy="waitlist-title"
+      panelClassName="w-full max-w-md rounded-t-[1.75rem] p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:rounded-3xl"
+    >
+      <form onSubmit={onSubmit}>
         <div className="sheet-handle sm:hidden" aria-hidden />
         <div className="mb-4 flex items-start justify-between gap-3">
           <ModalIntro />
           <button
             type="button"
-            className="text-muted hover:text-foreground"
+            className="btn-press touch-target text-muted hover:text-foreground"
             onClick={onClose}
             aria-label="Close"
           >
@@ -775,19 +797,21 @@ function WaitlistModal({
         <button
           type="submit"
           disabled={waitlistSubmitting || waitlistSuccess}
-          className="btn-lime touch-target mt-4 w-full rounded-2xl bg-lime py-3.5 text-sm font-bold text-black disabled:opacity-50 active:scale-[0.98]"
+          className="btn-lime btn-press touch-target mt-4 w-full rounded-2xl bg-lime py-3.5 text-sm font-bold text-black disabled:opacity-50"
         >
           {waitlistSubmitting ? "Saving…" : waitlistSuccess ? "You're in" : "Notify me"}
         </button>
       </form>
-    </div>
+    </SheetRoot>
   );
 }
 
 function ModalIntro() {
   return (
     <div>
-      <h4 className="font-display text-lg font-bold">Pro alerts</h4>
+      <h4 id="waitlist-title" className="font-display text-lg font-bold">
+        Pro alerts
+      </h4>
       <p className="mt-1 text-xs text-muted">Text or email when a pool is almost dry.</p>
     </div>
   );

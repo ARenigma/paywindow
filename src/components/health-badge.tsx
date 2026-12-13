@@ -18,7 +18,7 @@ export function HealthBadgePill({
 
   return (
     <span
-      className={`verdict-badge inline-flex items-center rounded-full border ${sizeClass} ${verdictToneClasses(verdict.tone)} ${pop ? "verdict-pop" : ""}`}
+      className={`verdict-badge inline-flex items-center rounded-full border ${sizeClass} ${verdictToneClasses(verdict.tone)} ${pop ? "verdict-reveal" : ""}`}
     >
       {verdict.label}
     </span>

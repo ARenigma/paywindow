@@ -1,44 +1,22 @@
 "use client";
 
 import { HealthBadgePill } from "@/components/health-badge";
+import {
+  SegmentedControl,
+  type SegmentOption,
+} from "@/components/segmented-control";
+import { SheetRoot } from "@/components/sheet-root";
 import type { CampaignIndexRow } from "@/lib/db";
-import type { HealthBadge } from "@/lib/types";
 import { formatUsd, formatUsdPer1k } from "@/lib/format";
+import type { HealthBadge } from "@/lib/types";
 
-type FilterKey = "all" | "worth" | "skip";
+export type FilterKey = "all" | "worth" | "skip";
 
-function FeedFilter({
-  filter,
-  setFilter,
-}: {
-  filter: FilterKey;
-  setFilter: (value: FilterKey) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {(
-        [
-          ["all", "All"],
-          ["worth", "Worth it"],
-          ["skip", "Skip"],
-        ] as const
-      ).map(([key, label]) => (
-        <button
-          key={key}
-          type="button"
-          onClick={() => setFilter(key)}
-          className={`touch-target rounded-full px-3.5 py-2 text-xs font-semibold active:scale-95 ${
-            filter === key
-              ? "bg-white/12 text-foreground"
-              : "text-muted hover:text-foreground"
-          }`}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
+const FILTER_OPTIONS: readonly SegmentOption<FilterKey>[] = [
+  { value: "all", label: "All" },
+  { value: "worth", label: "Worth it" },
+  { value: "skip", label: "Skip" },
+];
 
 export function PoolsPanel({
   campaigns,
@@ -68,19 +46,20 @@ export function PoolsPanel({
             <p className="mt-1 text-[11px] text-muted">{indexHint}</p>
           ) : null}
         </div>
-        <FeedFilter filter={filter} setFilter={setFilter} />
+        <SegmentedControl
+          options={FILTER_OPTIONS}
+          value={filter}
+          onChange={setFilter}
+          ariaLabel="Filter pools"
+        />
       </div>
       <ul className="pools-scroll min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-0.5">
-        {campaigns.map((row, index) => (
-          <li
-            key={row.id}
-            className="feed-stagger"
-            style={{ animationDelay: `${index * 40}ms` }}
-          >
+        {campaigns.map((row) => (
+          <li key={row.id}>
             <button
               type="button"
               onClick={() => onSelect(row.url)}
-              className={`feed-card glass-panel-soft touch-target w-full rounded-2xl p-3.5 text-left hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime active:scale-[0.98] md:p-4 ${activePoolId === row.id ? "feed-card-active" : ""}`}
+              className={`feed-card surface-card touch-target btn-press w-full rounded-2xl p-3.5 text-left hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime md:p-4 ${activePoolId === row.id ? "feed-card-active" : ""}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <p className="text-sm font-medium leading-snug">{row.title}</p>
@@ -133,48 +112,38 @@ export function PoolsSheet({
   onSelect: (url: string) => void;
   indexHint?: string | null;
 }) {
-  if (!open) {
-    return null;
-  }
-
   return (
-    <div
-      className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-4"
-      role="dialog"
-      aria-modal
-      aria-labelledby="pools-sheet-title"
-      onClick={onClose}
+    <SheetRoot
+      open={open}
+      onClose={onClose}
+      labelledBy="pools-sheet-title"
+      panelClassName="sheet-panel-pools flex max-h-[min(88svh,720px)] w-full max-w-lg flex-col rounded-t-[1.75rem] p-5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:max-h-[min(80svh,640px)] sm:rounded-3xl sm:p-6"
     >
-      <div
-        className="sheet-panel glass-panel flex max-h-[min(88svh,720px)] w-full max-w-lg flex-col rounded-t-[1.75rem] p-5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:max-h-[min(80svh,640px)] sm:rounded-3xl sm:p-6"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="sheet-handle sm:hidden" aria-hidden />
-        <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
-          <h3 id="pools-sheet-title" className="font-display text-lg font-bold">
-            Pick a pool
-          </h3>
-          <button
-            type="button"
-            className="touch-target rounded-full px-3 py-1.5 text-sm font-semibold text-muted hover:text-foreground"
-            onClick={onClose}
-          >
-            Done
-          </button>
-        </div>
-        <PoolsPanel
-          campaigns={campaigns}
-          filter={filter}
-          setFilter={setFilter}
-          activePoolId={activePoolId}
-          onSelect={(url) => {
-            onSelect(url);
-            onClose();
-          }}
-          indexHint={indexHint}
-          className="min-h-0 flex-1"
-        />
+      <div className="sheet-handle sm:hidden" aria-hidden />
+      <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
+        <h3 id="pools-sheet-title" className="font-display text-lg font-bold">
+          Pick a pool
+        </h3>
+        <button
+          type="button"
+          className="btn-press touch-target rounded-full px-3 py-1.5 text-sm font-semibold text-muted hover:text-foreground"
+          onClick={onClose}
+        >
+          Done
+        </button>
       </div>
-    </div>
+      <PoolsPanel
+        campaigns={campaigns}
+        filter={filter}
+        setFilter={setFilter}
+        activePoolId={activePoolId}
+        onSelect={(url) => {
+          onSelect(url);
+          onClose();
+        }}
+        indexHint={indexHint}
+        className="min-h-0 flex-1"
+      />
+    </SheetRoot>
   );
 }
