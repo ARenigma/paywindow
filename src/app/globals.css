@@ -260,6 +260,12 @@ textarea {
     opacity var(--duration-panel-in) var(--ease-out);
 }
 
+@media (max-width: 639px) {
+  .sheet-panel-pools {
+    min-height: min(88svh, 36rem);
+  }
+}
+
 @media (min-width: 640px) {
   .sheet-wrap {
     align-items: center;

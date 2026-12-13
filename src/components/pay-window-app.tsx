@@ -23,8 +23,9 @@ import { formatBankWindowShort } from "@/lib/bank-window";
 import type { CampaignIndexRow } from "@/lib/db";
 import {
   DEMO_CAMPAIGN,
+  DEMO_CAMPAIGN_BY_URL,
   buildClientInspectPayload,
-  demoIndexRow,
+  demoIndexRows,
   type ClientInspectPayload,
 } from "@/lib/demo-preview";
 import {
@@ -197,20 +198,21 @@ export function PayWindowApp({
     }
   }, [haptics, triggerCelebrate]);
 
-  const applyDemo = useCallback((views: number) => {
-    const demo = buildClientInspectPayload(DEMO_CAMPAIGN, views, true);
+  const applyDemo = useCallback((campaign: ParsedCampaign, views: number) => {
+    const demo = buildClientInspectPayload(campaign, views, true);
     setResult(toInspectResponse(demo));
     setViewsTouched(false);
     setIsDemo(true);
-    setCampaignUrl(DEMO_CAMPAIGN.url);
-    setActivePoolId(DEMO_CAMPAIGN.id);
+    setCampaignUrl(campaign.url);
+    setActivePoolId(campaign.id);
   }, []);
 
   const selectPool = useCallback(
     (url: string, views: number) => {
       setCampaignUrl(url);
-      if (url === DEMO_CAMPAIGN.url) {
-        applyDemo(views);
+      const demoCampaign = DEMO_CAMPAIGN_BY_URL.get(url);
+      if (demoCampaign) {
+        applyDemo(demoCampaign, views);
         return;
       }
       void inspect(url, views);
@@ -227,7 +229,7 @@ export function PayWindowApp({
     if (initialCampaigns.length > 0) {
       selectPool(initialCampaigns[0].url, expectedViews);
     } else {
-      applyDemo(expectedViews);
+      applyDemo(DEMO_CAMPAIGN, expectedViews);
     }
     // Boot only once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -257,7 +259,7 @@ export function PayWindowApp({
   }, [result, expectedViews]);
 
   const feedSource = useMemo(() => {
-    return initialCampaigns.length > 0 ? initialCampaigns : [demoIndexRow()];
+    return initialCampaigns.length > 0 ? initialCampaigns : demoIndexRows();
   }, [initialCampaigns]);
 
   const filteredCampaigns = useMemo(() => {
