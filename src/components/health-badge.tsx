@@ -4,9 +4,11 @@ import type { HealthBadge } from "@/lib/types";
 export function HealthBadgePill({
   badge,
   size = "sm",
+  pop = false,
 }: {
   badge: HealthBadge | string;
   size?: "sm" | "lg";
+  pop?: boolean;
 }) {
   const verdict = verdictForHealth(badge);
   const sizeClass =
@@ -16,7 +18,7 @@ export function HealthBadgePill({
 
   return (
     <span
-      className={`inline-flex items-center rounded-full border ${sizeClass} ${verdictToneClasses(verdict.tone)}`}
+      className={`verdict-badge inline-flex items-center rounded-full border ${sizeClass} ${verdictToneClasses(verdict.tone)} ${pop ? "verdict-pop" : ""}`}
     >
       {verdict.label}
     </span>

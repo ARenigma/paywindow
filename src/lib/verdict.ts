@@ -33,6 +33,22 @@ export function verdictForHealth(badge: HealthBadge | string): Verdict {
   return VERDICTS.HEALTHY;
 }
 
+/** Short motivational line under the verdict — gamified but honest. */
+export function verdictCheer(tone: VerdictTone): string {
+  switch (tone) {
+    case "worth":
+      return "You found a good one — ship it.";
+    case "crowded":
+      return "Still pays, but you’re splitting the pot.";
+    case "skip":
+      return "Save your edit — this pool’s toast.";
+    default: {
+      const _exhaustive: never = tone;
+      return _exhaustive;
+    }
+  }
+}
+
 export function verdictToneClasses(tone: VerdictTone): string {
   switch (tone) {
     case "skip":

@@ -6,8 +6,9 @@ Consumer money-app surface for clip payout clarity. Mobile-first (`390px`), scal
 
 | Token | Value | Use |
 |-------|-------|-----|
-| Canvas | `#0a0a0b` | Page background |
-| Surface | `#141416` | Hero and cards |
+| Canvas | `#070708` | Page background + subtle lime vignette |
+| Surface | `#121214` | Hero and cards (glass + blur) |
+| Surface raised | `#1a1a1e` | Elevated chips |
 | Foreground | `#fafafa` | Primary text |
 | Muted | `rgba(255,255,255,0.58)` | Secondary copy |
 | Lime | `#9eff00` | Money, primary CTA |
@@ -24,9 +25,14 @@ Consumer money-app surface for clip payout clarity. Mobile-first (`390px`), scal
 
 Plain English verdicts: `DEAD POOL — SKIP`, `SUPER CROWDED`, `WORTH CLIPPING`. Payout story as one line: views → gross → cap → fee → in your pocket.
 
-## Motion
+## Motion & touch
 
-Single `payout-settle` animation when take-home amount or views change (scale + opacity ease-out).
+- Animated payout count-up, floating `+$` deltas, celebration burst, jackpot flash at max clip power.
+- Haptics via `navigator.vibrate` where supported (selection, success, jackpot, error); disabled when `prefers-reduced-motion`.
+- Mobile: 44px touch targets, `viewport-fit: cover` safe areas, sticky bottom CTA with live take-home, larger range thumb.
+- Quest strip (Adapty-style checklist): pick pool → set views → ready to clip.
+- Ambient hero glow (Kraken/Suno-style) keyed to verdict tone.
+- Radial clip-power ring on small screens (inspired by 21st Vo₂ progress cards).
 
 ## Components
 

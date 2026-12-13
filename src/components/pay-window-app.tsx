@@ -1,8 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { trackEvent } from "@/components/analytics-tracker";
+import { BrandMark } from "@/components/brand-mark";
+import { CelebrationBurst } from "@/components/celebration-burst";
 import { HealthBadgePill } from "@/components/health-badge";
+import { PayoutHeroSkeleton } from "@/components/payout-hero-skeleton";
+import { JackpotFlash } from "@/components/jackpot-flash";
+import { PayoutMeter } from "@/components/payout-meter";
+import { QuestStrip } from "@/components/quest-strip";
+import { useAnimatedNumber } from "@/hooks/use-animated-number";
+import { useHaptics } from "@/hooks/use-haptics";
 import { formatBankWindowShort } from "@/lib/bank-window";
 import type { CampaignIndexRow } from "@/lib/db";
 import {
@@ -17,8 +32,10 @@ import {
   formatUsdPer1k,
 } from "@/lib/format";
 import { classifyHealth, dollarsPerCreator } from "@/lib/health";
+import { payoutPower } from "@/lib/payout-progress";
 import { calculatePayoutReceipt, creatorFeeLabel } from "@/lib/payout";
 import type { HealthBadge, ParsedCampaign } from "@/lib/types";
+import { verdictCheer, verdictForHealth } from "@/lib/verdict";
 
 type FilterKey = "all" | "worth" | "skip";
 
@@ -99,6 +116,24 @@ export function PayWindowApp({
   const [waitlistUrl, setWaitlistUrl] = useState("");
   const [waitlistMessage, setWaitlistMessage] = useState<string | null>(null);
   const [waitlistSubmitting, setWaitlistSubmitting] = useState(false);
+  const [activePoolId, setActivePoolId] = useState<string | null>(null);
+  const [celebrateBurst, setCelebrateBurst] = useState(false);
+  const [floatingDelta, setFloatingDelta] = useState<number | null>(null);
+  const [jackpotFlash, setJackpotFlash] = useState(false);
+  const [waitlistSuccess, setWaitlistSuccess] = useState(false);
+  const prevNetRef = useRef<number | null>(null);
+  const wasMaxedRef = useRef(false);
+  const haptics = useHaptics();
+
+  const triggerBurst = useCallback(() => {
+    setCelebrateBurst(true);
+    window.setTimeout(() => setCelebrateBurst(false), 800);
+  }, []);
+
+  const triggerCelebrate = useCallback(() => {
+    triggerBurst();
+    haptics.success();
+  }, [haptics, triggerBurst]);
 
   const inspect = useCallback(async (url: string, views: number) => {
     if (!url.trim()) {
@@ -120,6 +155,8 @@ export function PayWindowApp({
       }
       setResult(payload);
       setIsDemo(false);
+      setActivePoolId(payload.campaign.id);
+      triggerCelebrate();
       void trackEvent("inspect_campaign", { campaignId: payload.campaign.id });
       void trackEvent("calculate_payout", {
         campaignId: payload.campaign.id,
@@ -132,16 +169,18 @@ export function PayWindowApp({
           : "Could not load that pool";
       setError(message);
       setResult(null);
+      haptics.error();
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [haptics, triggerCelebrate]);
 
   const applyDemo = useCallback((views: number) => {
     const demo = buildClientInspectPayload(DEMO_CAMPAIGN, views, true);
     setResult(toInspectResponse(demo));
     setIsDemo(true);
     setCampaignUrl(DEMO_CAMPAIGN.url);
+    setActivePoolId(DEMO_CAMPAIGN.id);
   }, []);
 
   const selectPool = useCallback(
@@ -218,6 +257,7 @@ export function PayWindowApp({
 
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
+    haptics.medium();
     void inspect(campaignUrl, expectedViews);
   };
 
@@ -238,7 +278,9 @@ export function PayWindowApp({
       if (!response.ok) {
         throw new Error(payload.error ?? "Waitlist submit failed");
       }
+      setWaitlistSuccess(true);
       setWaitlistMessage("You're on the list. We'll text or email before this pool dries up.");
+      haptics.success();
       void trackEvent("waitlist_submit", {
         emailDomain: waitlistEmail.split("@")[1] ?? "",
       });
@@ -248,6 +290,7 @@ export function PayWindowApp({
           ? submitError.message
           : "Waitlist submit failed";
       setWaitlistMessage(message);
+      haptics.error();
     } finally {
       setWaitlistSubmitting(false);
     }
@@ -258,15 +301,57 @@ export function PayWindowApp({
   const campaign = live?.campaign;
   const analytics = live?.analytics;
 
+  const verdictTone = analytics
+    ? verdictForHealth(analytics.health).tone
+    : "worth";
+  const power = receipt ? payoutPower(receipt) : null;
+  const netTakeHome = receipt?.netTakeHomeDollars;
+
+  useEffect(() => {
+    if (netTakeHome === undefined) {
+      return;
+    }
+    const prev = prevNetRef.current;
+    if (prev !== null && netTakeHome > prev + 0.5) {
+      setFloatingDelta(netTakeHome - prev);
+      haptics.light();
+      const timer = window.setTimeout(() => setFloatingDelta(null), 900);
+      prevNetRef.current = netTakeHome;
+      return () => window.clearTimeout(timer);
+    }
+    prevNetRef.current = netTakeHome;
+  }, [haptics, netTakeHome]);
+
+  useEffect(() => {
+    if (!power) {
+      return;
+    }
+    if (power.fill >= 0.99 && !wasMaxedRef.current) {
+      wasMaxedRef.current = true;
+      setJackpotFlash(true);
+      triggerBurst();
+      haptics.jackpot();
+      window.setTimeout(() => setJackpotFlash(false), 1100);
+    }
+    if (power.fill < 0.92) {
+      wasMaxedRef.current = false;
+    }
+  }, [haptics, power, triggerBurst]);
+
+  const readyToClip = analytics?.health === "HEALTHY";
+
   return (
-    <div className="min-h-dvh bg-canvas text-foreground">
-      <div className="mx-auto max-w-lg px-4 pb-16 pt-4 md:max-w-2xl md:px-6 md:pt-6 lg:max-w-3xl">
-        <header className="mb-4 flex items-center justify-between gap-3">
-          <div className="font-display text-lg font-extrabold tracking-tight md:text-xl">
-            PayWindow
-          </div>
-          <p className="max-w-[11rem] text-right text-[11px] leading-snug text-muted md:max-w-none md:text-xs">
-            Real take-home pay for clip pools
+    <div className="page-canvas page-noise text-foreground">
+      <div className="app-shell mx-auto max-w-lg px-4 md:max-w-2xl md:px-6 md:pt-6 lg:max-w-3xl">
+        <QuestStrip
+          hasPool={Boolean(result)}
+          hasViews={expectedViews > 0}
+          readyToClip={Boolean(readyToClip)}
+        />
+        <header className="mb-5 flex items-center justify-between gap-3">
+          <BrandMark className="text-lg md:text-xl" />
+          <p className="max-w-[10rem] text-right text-[11px] font-medium leading-snug text-muted md:max-w-none md:text-xs">
+            Real take-home pay
           </p>
         </header>
 
@@ -283,7 +368,7 @@ export function PayWindowApp({
           <button
             type="submit"
             disabled={loading || !campaignUrl.trim()}
-            className="w-full rounded-2xl bg-lime py-3.5 text-sm font-bold text-black transition hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn-lime touch-target w-full rounded-2xl bg-lime py-3.5 text-base font-bold text-black hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
           >
             {loading ? "Loading pool…" : "Check my payout"}
           </button>
@@ -296,9 +381,12 @@ export function PayWindowApp({
 
         <section
           ref={heroRef}
-          className="scroll-mt-3 rounded-3xl bg-surface p-5 md:p-8"
+          className={`hero-card scroll-mt-3 rounded-[1.75rem] p-5 md:rounded-3xl md:p-8 hero-card-${verdictTone} ${live ? "hero-card-loaded" : ""} relative overflow-hidden`}
           aria-live="polite"
         >
+          <div className={`hero-ambient hero-ambient-${verdictTone}`} aria-hidden />
+          <CelebrationBurst active={celebrateBurst} />
+          <JackpotFlash active={jackpotFlash} />
           {live && campaign && analytics && receipt && timeline ? (
             <>
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -311,26 +399,33 @@ export function PayWindowApp({
                       Example pool · paste a real link above
                     </p>
                   )}
+                  <p className="mt-2 text-xs font-medium text-muted">
+                    {verdictCheer(verdictForHealth(analytics.health).tone)}
+                  </p>
                 </div>
-                <HealthBadgePill badge={analytics.health} size="lg" />
+                <HealthBadgePill badge={analytics.health} size="lg" pop />
               </div>
 
-              <p className="mt-6 text-sm font-medium text-muted">In your pocket</p>
-              <p
-                key={`${campaign.id}-${receipt.netTakeHomeDollars}-${receipt.expectedViews}`}
-                className="payout-settle mt-1 font-display text-[3.25rem] font-extrabold leading-none tracking-tight tabular-nums text-lime sm:text-[4.5rem] md:text-[5.25rem]"
-              >
-                {formatUsd(receipt.netTakeHomeDollars, 0)}
+              <p className="mt-8 text-[13px] font-semibold tracking-wide text-muted">
+                In your pocket
+              </p>
+              <p className="payout-hero-amount mt-1 font-display text-[3.35rem] font-extrabold leading-[0.95] tabular-nums text-lime sm:text-[4.75rem] md:text-[5.5rem]">
+                <AnimatedPayoutAmount net={receipt.netTakeHomeDollars} />
+                {floatingDelta !== null ? (
+                  <span className="delta-pop">+{formatUsd(floatingDelta, 0)}</span>
+                ) : null}
               </p>
 
-              <p className="mt-4 text-sm leading-relaxed text-muted">
+              {power ? <PayoutMeter power={power} /> : null}
+
+              <p className="payout-story-card mt-5 text-[13px] leading-relaxed text-muted">
                 {payoutStoryLine(receipt)}{" "}
-                <span className="font-semibold text-foreground">
+                <span className="font-bold text-foreground">
                   = {formatUsd(receipt.netTakeHomeDollars)} in your pocket
                 </span>
               </p>
 
-              <dl className="mt-8 grid grid-cols-3 gap-3 border-t border-border pt-6">
+              <dl className="mt-8 grid grid-cols-3 gap-2 sm:gap-3">
                 <StatCell
                   label="Money left in pool"
                   value={formatUsd(campaign.budgetRemainingCents / 100, 0)}
@@ -355,18 +450,19 @@ export function PayWindowApp({
               <CardViewsPicker
                 expectedViews={expectedViews}
                 setExpectedViews={setExpectedViews}
+                onTick={() => haptics.selection()}
               />
             </>
+          ) : loading ? (
+            <PayoutHeroSkeleton />
           ) : (
-            <div className="py-16 text-center text-sm text-muted">
-              {loading ? "Crunching your payout…" : "Paste a link to see your take-home pay."}
-            </div>
+            <EmptyHero />
           )}
         </section>
 
         <section className="mt-10">
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <h2 className="font-display text-xl font-bold tracking-tight md:text-2xl">
+            <h2 className="section-feed-title font-display text-xl font-bold md:text-2xl">
               Live pools right now
             </h2>
             <FeedFilter
@@ -382,15 +478,20 @@ export function PayWindowApp({
           )}
 
           <ul className="space-y-3">
-            {filteredCampaigns.map((row) => (
-              <li key={row.id}>
+            {filteredCampaigns.map((row, index) => (
+              <li
+                key={row.id}
+                className="feed-stagger"
+                style={{ animationDelay: `${index * 55}ms` }}
+              >
                 <button
                   type="button"
                   onClick={() => {
+                    haptics.selection();
                     selectPool(row.url, expectedViews);
                     scrollToHero();
                   }}
-                  className="w-full rounded-2xl bg-surface p-4 text-left transition hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
+                  className={`feed-card glass-panel-soft touch-target w-full rounded-2xl p-4 text-left hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime active:scale-[0.98] ${activePoolId === row.id ? "feed-card-active" : ""}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <p className="font-medium leading-snug">{row.title}</p>
@@ -422,7 +523,7 @@ export function PayWindowApp({
           </ul>
         </section>
 
-        <section className="mt-12 rounded-2xl bg-surface p-5 md:p-6">
+        <section className="pro-card glass-panel-soft mt-12 rounded-2xl p-5 md:p-6">
           <h3 className="font-display text-lg font-bold">$9/mo Pro</h3>
           <p className="mt-2 text-sm text-muted">
             Get a text or email before a pool dries up. No charge today — just the waitlist.
@@ -430,10 +531,12 @@ export function PayWindowApp({
           <button
             type="button"
             onClick={() => {
+              setWaitlistSuccess(false);
+              haptics.light();
               setWaitlistOpen(true);
               void trackEvent("pro_alert_click");
             }}
-            className="mt-4 w-full rounded-2xl border border-lime/40 py-3 text-sm font-bold text-lime transition hover:bg-lime/10 sm:w-auto sm:px-6"
+            className="touch-target mt-4 w-full rounded-2xl border border-lime/40 py-3 text-sm font-bold text-lime transition hover:bg-lime/10 active:scale-[0.98] sm:w-auto sm:px-6"
           >
             Join waitlist
           </button>
@@ -452,11 +555,33 @@ export function PayWindowApp({
           setWaitlistUrl={setWaitlistUrl}
           placeholderUrl={live?.campaign.url}
           waitlistMessage={waitlistMessage}
+          waitlistSuccess={waitlistSuccess}
           waitlistSubmitting={waitlistSubmitting}
           onClose={() => setWaitlistOpen(false)}
           onSubmit={submitWaitlist}
         />
       )}
+
+      {live && receipt ? (
+        <div className="mobile-cta-bar">
+          <button
+            type="button"
+            className="btn-lime mobile-cta-btn touch-target w-full rounded-2xl bg-lime py-3.5 font-bold text-black active:scale-[0.98]"
+            onClick={() => {
+              haptics.light();
+              scrollToHero();
+            }}
+          >
+            <span className="mobile-cta-stack text-black">
+              <span className="mobile-cta-amount tabular-nums">
+                {formatUsd(receipt.netTakeHomeDollars, 0)}
+              </span>
+              <span className="mobile-cta-sub">In your pocket · tweak views</span>
+            </span>
+            <span className="text-sm font-extrabold">Tweak</span>
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -471,11 +596,11 @@ function StatCell({
   hint?: string;
 }) {
   return (
-    <div>
-      <dt className="text-[10px] font-medium uppercase tracking-wide text-muted sm:text-[11px]">
+    <div className="stat-tile">
+      <dt className="text-[9px] font-bold uppercase tracking-wide text-muted sm:text-[10px]">
         {label}
       </dt>
-      <dd className="mt-1 text-sm font-bold tabular-nums sm:text-base">
+      <dd className="mt-1.5 text-sm font-extrabold tabular-nums sm:text-base">
         {value}
         {hint ? (
           <span className="mt-0.5 block text-[10px] font-medium text-amber">{hint}</span>
@@ -502,7 +627,7 @@ function UrlInput({
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
-      className="w-full rounded-2xl border border-border bg-canvas px-4 py-3.5 text-sm outline-none ring-lime/40 transition focus:border-lime/50 focus:ring-2"
+      className="input-premium w-full rounded-2xl px-4 py-3.5 text-base outline-none transition sm:text-sm"
       autoComplete="off"
       inputMode="url"
     />
@@ -512,11 +637,28 @@ function UrlInput({
 function CardViewsPicker({
   expectedViews,
   setExpectedViews,
+  onTick,
 }: {
   expectedViews: number;
   setExpectedViews: (value: number) => void;
+  onTick: () => void;
 }) {
   const sliderValue = viewsToSlider(expectedViews);
+  const sliderHapticRef = useRef(0);
+
+  const bumpViews = (next: number) => {
+    setExpectedViews(next);
+    onTick();
+  };
+
+  const onSliderInput = (position: number) => {
+    const now = Date.now();
+    if (now - sliderHapticRef.current > 90) {
+      sliderHapticRef.current = now;
+      onTick();
+    }
+    setExpectedViews(sliderToViews(position));
+  };
 
   return (
     <div className="mt-8 border-t border-border pt-6">
@@ -531,10 +673,10 @@ function CardViewsPicker({
           <button
             key={preset.label}
             type="button"
-            onClick={() => setExpectedViews(preset.value)}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-bold tabular-nums transition ${
+            onClick={() => bumpViews(preset.value)}
+            className={`pill-pop touch-target rounded-full px-3.5 py-2 text-xs font-bold tabular-nums active:scale-95 ${
               expectedViews === preset.value
-                ? "bg-lime text-black"
+                ? "pill-pop-active bg-lime text-black"
                 : "bg-white/10 text-muted hover:text-foreground"
             }`}
           >
@@ -547,10 +689,13 @@ function CardViewsPicker({
         min={0}
         max={100}
         value={sliderValue}
-        onChange={(event) =>
-          setExpectedViews(sliderToViews(Number(event.target.value)))
+        onChange={(event) => onSliderInput(Number(event.target.value))}
+        className="views-slider touch-target mt-5 min-h-[44px] py-3"
+        style={
+          {
+            "--slider-progress": `${sliderValue}%`,
+          } as CSSProperties
         }
-        className="views-slider mt-4"
         aria-label="Expected views slider"
       />
     </div>
@@ -577,7 +722,7 @@ function FeedFilter({
           key={key}
           type="button"
           onClick={() => setFilter(key)}
-          className={`rounded-full px-3 py-1 text-xs font-semibold ${
+          className={`touch-target rounded-full px-3.5 py-2 text-xs font-semibold active:scale-95 ${
             filter === key
               ? "bg-white/12 text-foreground"
               : "text-muted hover:text-foreground"
@@ -597,6 +742,7 @@ function WaitlistModal({
   setWaitlistUrl,
   placeholderUrl,
   waitlistMessage,
+  waitlistSuccess,
   waitlistSubmitting,
   onClose,
   onSubmit,
@@ -607,16 +753,18 @@ function WaitlistModal({
   setWaitlistUrl: (value: string) => void;
   placeholderUrl?: string;
   waitlistMessage: string | null;
+  waitlistSuccess: boolean;
   waitlistSubmitting: boolean;
   onClose: () => void;
   onSubmit: (event: React.FormEvent) => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 sm:items-center">
+    <div className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-4">
       <form
-        className="w-full max-w-md rounded-3xl bg-surface p-6"
+        className="sheet-panel glass-panel w-full max-w-md rounded-t-[1.75rem] p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:rounded-3xl"
         onSubmit={onSubmit}
       >
+        <div className="sheet-handle sm:hidden" aria-hidden />
         <div className="mb-4 flex items-start justify-between gap-3">
           <ModalIntro />
           <button
@@ -649,13 +797,19 @@ function WaitlistModal({
           placeholder={placeholderUrl ?? "https://contentrewards.com/c/campaigns/…"}
           className="mt-1 w-full rounded-xl border border-border bg-canvas px-3 py-2.5 text-xs outline-none ring-lime/30 focus:ring-2"
         />
-        {waitlistMessage && <p className="mt-3 text-xs text-muted">{waitlistMessage}</p>}
+        {waitlistMessage ? (
+          <p
+            className={`mt-3 text-xs ${waitlistSuccess ? "waitlist-success font-semibold text-lime" : "text-muted"}`}
+          >
+            {waitlistMessage}
+          </p>
+        ) : null}
         <button
           type="submit"
-          disabled={waitlistSubmitting}
-          className="mt-4 w-full rounded-2xl bg-lime py-3 text-sm font-bold text-black disabled:opacity-50"
+          disabled={waitlistSubmitting || waitlistSuccess}
+          className="btn-lime touch-target mt-4 w-full rounded-2xl bg-lime py-3.5 text-sm font-bold text-black disabled:opacity-50 active:scale-[0.98]"
         >
-          {waitlistSubmitting ? "Saving…" : "Notify me"}
+          {waitlistSubmitting ? "Saving…" : waitlistSuccess ? "You're in" : "Notify me"}
         </button>
       </form>
     </div>
@@ -667,6 +821,29 @@ function ModalIntro() {
     <div>
       <h4 className="font-display text-lg font-bold">Pro alerts</h4>
       <p className="mt-1 text-xs text-muted">Text or email when a pool is almost dry.</p>
+    </div>
+  );
+}
+
+function AnimatedPayoutAmount({ net }: { net: number }) {
+  const animated = useAnimatedNumber(net);
+  return (
+    <span
+      key={`anim-${Math.round(net * 100)}`}
+      className="payout-settle inline-block"
+    >
+      {formatUsd(Math.round(animated), 0)}
+    </span>
+  );
+}
+
+function EmptyHero() {
+  return (
+    <div className="flex flex-col items-center justify-center py-14 text-center">
+      <div className="brand-gem mb-4 scale-150" aria-hidden />
+      <p className="max-w-[16rem] text-sm font-medium leading-relaxed text-muted">
+        Paste a pool link above or tap a live pool below to see your take-home pay.
+      </p>
     </div>
   );
 }
