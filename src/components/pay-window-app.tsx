@@ -436,7 +436,11 @@ function CardReceipt({
           value={formatCompactNumber(receipt.expectedViews)}
         />
         <ReceiptLine
-          label="Gross (CPM, clamped)"
+          label="Gross payout (CPM)"
+          value={formatUsd(receipt.grossDollars)}
+        />
+        <ReceiptLine
+          label="After min/max clamp"
           value={formatUsd(receipt.afterClampDollars)}
         />
         <ReceiptLine
