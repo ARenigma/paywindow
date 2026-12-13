@@ -15,7 +15,7 @@ PayWindow is an independent analytics tool for Content Rewards clippers. Inspect
 
 ```bash
 npm install
-cp .env.example .env.local   # optional Neon URL
+# optional: set DATABASE_URL in .env.local
 npm run dev
 ```
 
