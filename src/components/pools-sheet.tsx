@@ -37,7 +37,7 @@ export function PoolsPanel({
 }) {
   return (
     <div className={`flex min-h-0 flex-col ${className}`}>
-      <div className="mb-3 flex shrink-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mb-3 flex shrink-0 flex-col gap-2.5">
         <div>
           <h2 className="section-feed-title font-display text-lg font-bold md:text-xl">
             Live pools
@@ -47,6 +47,7 @@ export function PoolsPanel({
           ) : null}
         </div>
         <SegmentedControl
+          className="segmented-filters w-full"
           options={FILTER_OPTIONS}
           value={filter}
           onChange={setFilter}
@@ -71,7 +72,10 @@ export function PoolsPanel({
             >
               <div className="flex items-start justify-between gap-2">
                 <p className="text-sm font-medium leading-snug">{row.title}</p>
-                <HealthBadgePill badge={row.health_badge as HealthBadge} />
+                <HealthBadgePill
+                  badge={row.health_badge as HealthBadge}
+                  className="shrink-0"
+                />
               </div>
               <div className="mt-2.5 grid grid-cols-3 gap-2 text-[11px]">
                 <div>

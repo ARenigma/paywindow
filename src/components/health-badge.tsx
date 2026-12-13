@@ -5,10 +5,12 @@ export function HealthBadgePill({
   badge,
   size = "sm",
   pop = false,
+  className = "",
 }: {
   badge: HealthBadge | string;
   size?: "sm" | "lg";
   pop?: boolean;
+  className?: string;
 }) {
   const verdict = verdictForHealth(badge);
   const sizeClass =
@@ -18,7 +20,7 @@ export function HealthBadgePill({
 
   return (
     <span
-      className={`verdict-badge inline-flex items-center rounded-full border ${sizeClass} ${verdictToneClasses(verdict.tone)} ${pop ? "verdict-reveal" : ""}`}
+      className={`verdict-badge inline-flex items-center rounded-full border ${sizeClass} ${verdictToneClasses(verdict.tone)} ${pop ? "verdict-reveal" : ""} ${className}`}
     >
       {verdict.label}
     </span>

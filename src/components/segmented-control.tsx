@@ -42,9 +42,26 @@ export function SegmentedControl<T extends string>({
 
   useLayoutEffect(() => {
     measure();
+    const track = trackRef.current;
+    if (!track) {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      measure();
+    });
+    observer.observe(track);
+    for (const option of options) {
+      const button = buttonRefs.current[option.value];
+      if (button) {
+        observer.observe(button);
+      }
+    }
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [measure, options]);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [measure, options, value]);
 
   return (
     <div
@@ -59,6 +76,7 @@ export function SegmentedControl<T extends string>({
         style={{
           width: indicator.width,
           transform: `translateX(${indicator.x}px)`,
+          opacity: indicator.width > 0 ? 1 : 0,
         }}
       />
       {options.map((option) => {
