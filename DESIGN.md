@@ -6,8 +6,9 @@ Consumer money-app surface for clip payout clarity. Mobile-first (`390px`), scal
 
 | Token | Value | Use |
 |-------|-------|-----|
-| Canvas | `#0a0a0b` | Page background |
-| Surface | `#141416` | Hero and cards |
+| Canvas | `#070708` | Page background + subtle lime vignette |
+| Surface | `#121214` | Hero and cards (glass + blur) |
+| Surface raised | `#1a1a1e` | Elevated chips |
 | Foreground | `#fafafa` | Primary text |
 | Muted | `rgba(255,255,255,0.58)` | Secondary copy |
 | Lime | `#9eff00` | Money, primary CTA |

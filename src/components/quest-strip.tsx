@@ -39,7 +39,7 @@ export function QuestStrip({
       : "todo";
 
   return (
-    <ol className="quest-strip" aria-label="Your clip checklist">
+    <ol className="quest-strip quest-strip-glass" aria-label="Your clip checklist">
       <li className={stepClass(poolState)}>
         <span className="quest-dot" aria-hidden />
         Pick a pool

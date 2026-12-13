@@ -3,7 +3,7 @@
 import type { CSSProperties } from "react";
 import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";
 
-const BURST_COUNT = 10;
+const BURST_COUNT = 14;
 
 export function CelebrationBurst({ active }: { active: boolean }) {
   const reducedMotion = usePrefersReducedMotion();
