@@ -538,7 +538,7 @@ export function PayWindowApp({
           </main>
 
           <nav
-            className="app-dock shrink-0 md:hidden"
+            className="app-dock flex shrink-0 md:hidden"
             aria-label="Quick actions"
           >
             <button

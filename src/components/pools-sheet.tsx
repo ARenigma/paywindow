@@ -54,6 +54,14 @@ export function PoolsPanel({
         />
       </div>
       <ul className="pools-scroll min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-0.5">
+        {campaigns.length === 0 ? (
+          <li className="surface-card rounded-2xl px-4 py-8 text-center">
+            <p className="text-sm font-semibold text-foreground">No pools here</p>
+            <p className="mt-1.5 text-[12px] text-muted">
+              Try another filter or refresh the index.
+            </p>
+          </li>
+        ) : null}
         {campaigns.map((row) => (
           <li key={row.id}>
             <button
