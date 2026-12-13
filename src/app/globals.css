@@ -35,6 +35,8 @@
 
 html {
   cursor: default;
+  overflow-x: clip;
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -42,6 +44,9 @@ body {
   color: var(--foreground);
   cursor: default;
   font-family: var(--font-jakarta), system-ui, sans-serif;
+  margin: 0;
+  overflow-x: clip;
+  overscroll-behavior-y: none;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
@@ -91,7 +96,8 @@ textarea {
     radial-gradient(ellipse 130% 90% at 50% -30%, rgba(158, 255, 0, 0.09), transparent 55%),
     radial-gradient(ellipse 80% 50% at 100% 0%, rgba(255, 255, 255, 0.03), transparent 45%),
     var(--canvas);
-  min-height: 100dvh;
+  /* svh stays steady while mobile browser chrome shows/hides (dvh jumps) */
+  min-height: 100svh;
 }
 
 .page-noise::before {
@@ -152,7 +158,32 @@ textarea {
   border: 1px solid var(--border);
   border-radius: 1rem;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  min-height: 4.25rem;
   padding: 0.875rem 1rem;
+}
+
+.payout-hero-amount-shell {
+  display: inline-block;
+  min-width: 9ch;
+  position: relative;
+  vertical-align: bottom;
+}
+
+.payout-hero-amount {
+  min-height: 1.05em;
+}
+
+.payout-amount-digits {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  transform: translateZ(0);
+}
+
+.views-count-label {
+  flex-shrink: 0;
+  min-width: 6.75rem;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .stat-tile {
@@ -255,9 +286,12 @@ textarea {
 }
 
 .mobile-cta-amount {
+  display: inline-block;
   font-size: 1.125rem;
   font-weight: 800;
   letter-spacing: -0.03em;
+  min-width: 4.5rem;
+  text-align: left;
 }
 
 .mobile-cta-sub {
@@ -394,7 +428,11 @@ textarea {
     rgba(255, 255, 255, 0.06)
   );
   border: 1px solid rgba(158, 255, 0, 0.25);
+  flex-shrink: 0;
   font-size: 10px;
+  min-width: 5.25rem;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .meter-ring {
@@ -527,6 +565,7 @@ html {
 input[type="range"].views-slider {
   -webkit-appearance: none;
   appearance: none;
+  touch-action: pan-y;
   width: 100%;
   height: 8px;
   border-radius: 999px;
@@ -563,7 +602,7 @@ input[type="range"].views-slider::-webkit-slider-thumb {
   }
 }
 
-.payout-settle {
+.hero-card-loaded .payout-amount-digits {
   animation: payout-settle 0.38s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -640,12 +679,25 @@ input[type="range"].views-slider::-webkit-slider-thumb {
 }
 
 .delta-pop {
-  display: inline-block;
-  margin-left: 0.5rem;
+  animation: delta-rise 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  color: var(--lime);
   font-size: 0.875rem;
   font-weight: 800;
-  color: var(--lime);
-  animation: delta-rise 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  left: 100%;
+  margin-left: 0.35rem;
+  pointer-events: none;
+  position: absolute;
+  top: 0.35em;
+  white-space: nowrap;
+}
+
+.meter-cap-hint {
+  line-height: 1.35;
+  min-height: 2.7em;
+}
+
+.meter-cap-hint-empty {
+  visibility: hidden;
 }
 
 @keyframes delta-rise {

@@ -410,10 +410,14 @@ export function PayWindowApp({
                 In your pocket
               </p>
               <p className="payout-hero-amount mt-1 font-display text-[3.35rem] font-extrabold leading-[0.95] tabular-nums text-lime sm:text-[4.75rem] md:text-[5.5rem]">
-                <AnimatedPayoutAmount net={receipt.netTakeHomeDollars} />
-                {floatingDelta !== null ? (
-                  <span className="delta-pop">+{formatUsd(floatingDelta, 0)}</span>
-                ) : null}
+                <span className="payout-hero-amount-shell">
+                  <AnimatedPayoutAmount net={receipt.netTakeHomeDollars} />
+                  {floatingDelta !== null ? (
+                    <span className="delta-pop" aria-hidden>
+                      +{formatUsd(floatingDelta, 0)}
+                    </span>
+                  ) : null}
+                </span>
               </p>
 
               {power ? <PayoutMeter power={power} /> : null}
@@ -664,7 +668,7 @@ function CardViewsPicker({
     <div className="mt-8 border-t border-border pt-6">
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-sm font-medium">If your clip gets…</p>
-        <p className="text-sm font-bold tabular-nums text-lime">
+        <p className="views-count-label text-sm font-bold tabular-nums text-lime">
           {formatCompactNumber(expectedViews)} views
         </p>
       </div>
@@ -828,10 +832,7 @@ function ModalIntro() {
 function AnimatedPayoutAmount({ net }: { net: number }) {
   const animated = useAnimatedNumber(net);
   return (
-    <span
-      key={`anim-${Math.round(net * 100)}`}
-      className="payout-settle inline-block"
-    >
+    <span className="payout-amount-digits">
       {formatUsd(Math.round(animated), 0)}
     </span>
   );

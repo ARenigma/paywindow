@@ -63,11 +63,16 @@ export function PayoutMeter({ power }: { power: PayoutPower }) {
               style={{ width: `${pct}%` }}
             />
           </div>
-          {power.capped && (
-            <p className="mt-1.5 text-[11px] font-medium text-amber">
-              You hit the per-clip cap — more views won’t raise this number.
-            </p>
-          )}
+          <p
+            className={`meter-cap-hint mt-1.5 text-[11px] font-medium text-amber ${
+              power.capped ? "" : "meter-cap-hint-empty"
+            }`}
+            aria-live="polite"
+          >
+            {power.capped
+              ? "You hit the per-clip cap — more views won’t raise this number."
+              : "\u00a0"}
+          </p>
         </div>
       </div>
     </div>
