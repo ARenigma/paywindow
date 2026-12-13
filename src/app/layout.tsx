@@ -14,6 +14,12 @@ export const metadata: Metadata = {
     "Paste a Content Rewards pool. See real take-home pay, how crowded it is, and when cash hits your bank.",
 };
 
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
