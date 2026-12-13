@@ -174,9 +174,7 @@ textarea {
   pointer-events: none;
   position: absolute;
   top: 3px;
-  transition:
-    transform var(--duration-ui) var(--ease-out),
-    width var(--duration-ui) var(--ease-out);
+  transition: transform var(--duration-ui) var(--ease-out);
   z-index: 0;
 }
 
@@ -529,7 +527,9 @@ textarea {
 }
 
 .app-pools-rail {
+  border-left: 1px solid var(--border);
   max-height: calc(100svh - 2.5rem);
+  padding-left: 1.25rem;
 }
 
 .pools-scroll {
@@ -558,14 +558,20 @@ textarea {
   font-weight: 800;
 }
 
+.hero-card > :not(.hero-ambient) {
+  position: relative;
+  z-index: 1;
+}
+
 .hero-ambient {
+  border-radius: 50%;
+  filter: blur(48px);
+  height: 55%;
+  inset: -20% -10% auto;
+  opacity: 0.55;
   pointer-events: none;
   position: absolute;
-  inset: -20% -10% auto;
-  height: 55%;
-  border-radius: 50%;
-  opacity: 0.55;
-  filter: blur(48px);
+  z-index: 0;
 }
 
 .hero-ambient-worth {
@@ -837,6 +843,7 @@ input[type="range"].views-slider::-webkit-slider-thumb {
 }
 
 .hero-card {
+  overflow-x: clip;
   position: relative;
   transition:
     box-shadow 0.45s cubic-bezier(0.16, 1, 0.3, 1),
@@ -887,11 +894,13 @@ input[type="range"].views-slider::-webkit-slider-thumb {
 }
 
 .meter-fill {
-  height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--lime-dim), var(--lime));
-  transition: width 0.45s cubic-bezier(0.16, 1, 0.3, 1);
   box-shadow: 0 0 16px rgba(158, 255, 0, 0.45);
+  height: 100%;
+  transform-origin: left center;
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  width: 100%;
 }
 
 .meter-fill-maxed {
@@ -999,7 +1008,6 @@ input[type="range"].views-slider::-webkit-slider-thumb {
 
 @media (prefers-reduced-motion: reduce) {
   .btn-press:active:not(:disabled) {
-    scale: none;
     transform: none;
   }
 

@@ -3,14 +3,34 @@
 import { useEffect, useRef } from "react";
 
 export function useModalSheet(
-  open: boolean,
-  onClose: () => void,
+  options: {
+    mounted: boolean;
+    visible: boolean;
+    onClose: () => void;
+  },
 ): { panelRef: import("react").RefObject<HTMLDivElement | null> } {
+  const { mounted, visible, onClose } = options;
   const panelRef = useRef<HTMLDivElement>(null);
   const lastTriggerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!open) {
+    if (!mounted) {
+      return;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mounted, onClose]);
+
+  useEffect(() => {
+    if (!visible) {
       return;
     }
 
@@ -22,29 +42,21 @@ export function useModalSheet(
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const focusable = panelRef.current?.querySelector<HTMLElement>(
+    const panel = panelRef.current;
+    panel?.focus({ preventScroll: true });
+    const focusable = panel?.querySelector<HTMLElement>(
       'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
     );
-    focusable?.focus();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
+    focusable?.focus({ preventScroll: true });
 
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
       const trigger = lastTriggerRef.current;
       if (trigger?.isConnected) {
-        trigger.focus();
+        trigger.focus({ preventScroll: true });
       }
     };
-  }, [open, onClose]);
+  }, [visible]);
 
   return { panelRef };
 }

@@ -126,6 +126,7 @@ export function PayWindowApp({
 
   const [campaignUrl, setCampaignUrl] = useState("");
   const [expectedViews, setExpectedViews] = useState(100_000);
+  const [viewsTouched, setViewsTouched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<InspectResponse | null>(null);
@@ -174,6 +175,7 @@ export function PayWindowApp({
         throw new Error(payload.error ?? "Could not load that pool");
       }
       setResult(payload);
+      setViewsTouched(false);
       setIsDemo(false);
       setActivePoolId(payload.campaign.id);
       triggerCelebrate();
@@ -198,6 +200,7 @@ export function PayWindowApp({
   const applyDemo = useCallback((views: number) => {
     const demo = buildClientInspectPayload(DEMO_CAMPAIGN, views, true);
     setResult(toInspectResponse(demo));
+    setViewsTouched(false);
     setIsDemo(true);
     setCampaignUrl(DEMO_CAMPAIGN.url);
     setActivePoolId(DEMO_CAMPAIGN.id);
@@ -400,12 +403,12 @@ export function PayWindowApp({
             </div>
             <QuestStrip
               hasPool={Boolean(result)}
-              hasViews={expectedViews > 0}
+              hasViews={viewsTouched}
               readyToClip={Boolean(readyToClip)}
             />
           </header>
 
-          <main className="app-main min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3 md:px-0 md:pb-0">
+          <main className="app-main min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 md:px-0 md:pb-2">
             <form onSubmit={onSubmit} className="mb-3">
               <label className="sr-only" htmlFor="campaign-url">
                 Paste campaign link
@@ -435,7 +438,7 @@ export function PayWindowApp({
 
             <section
               ref={heroRef}
-              className={`hero-card hero-card-compact rounded-[1.35rem] p-4 md:rounded-3xl md:p-7 hero-card-${verdictTone} ${live && !heroEnterDone ? "hero-card-loaded" : ""} ${heroPulse === "success" ? "hero-pulse-success" : ""} ${heroPulse === "jackpot" ? "hero-pulse-jackpot" : ""} relative overflow-hidden`}
+              className={`hero-card hero-card-compact rounded-[1.35rem] p-4 pb-5 md:rounded-3xl md:p-7 md:pb-8 hero-card-${verdictTone} ${live && !heroEnterDone ? "hero-card-loaded" : ""} ${heroPulse === "success" ? "hero-pulse-success" : ""} ${heroPulse === "jackpot" ? "hero-pulse-jackpot" : ""} relative isolate`}
               onAnimationEnd={(event) => {
                 if (event.animationName === "hero-enter") {
                   setHeroEnterDone(true);
@@ -465,7 +468,7 @@ export function PayWindowApp({
                     {verdictCheer(verdictForHealth(analytics.health).tone)}
                   </p>
                 </div>
-                <HealthBadgePill badge={analytics.health} size="lg" pop />
+                <HealthBadgePill badge={analytics.health} size="lg" pop className="shrink-0" />
               </div>
 
               <p className="mt-5 text-[12px] font-semibold tracking-wide text-muted md:mt-6">
@@ -486,7 +489,10 @@ export function PayWindowApp({
                 expectedViews={expectedViews}
                 setExpectedViews={setExpectedViews}
                 capped={Boolean(power?.capped)}
-                onTick={() => haptics.selection()}
+                onTick={() => {
+                  setViewsTouched(true);
+                  haptics.selection();
+                }}
               />
 
               {power ? <PayoutMeter power={power} /> : null}
@@ -621,7 +627,7 @@ function StatCell({
       <dd className="mt-1.5 text-sm font-extrabold tabular-nums sm:text-base">
         {value}
         {hint ? (
-          <span className="mt-0.5 block text-[10px] font-medium text-amber">{hint}</span>
+          <span className="mt-0.5 block text-[11px] font-medium text-amber">{hint}</span>
         ) : null}
       </dd>
     </div>
@@ -647,7 +653,7 @@ function UrlInput({
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
-      className={`input-premium rounded-2xl px-4 py-3 text-base outline-none transition sm:py-3.5 sm:text-sm ${className}`}
+      className={`input-premium rounded-2xl px-4 py-3 text-base outline-none sm:py-3.5 sm:text-sm ${className}`}
       autoComplete="off"
       inputMode="url"
     />

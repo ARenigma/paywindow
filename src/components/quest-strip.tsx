@@ -48,9 +48,9 @@ export function QuestStrip({
         <span className="quest-dot" aria-hidden />
         Set views
       </li>
-      <li className={stepClass(clipState)}>
+      <li className={stepClass(clipState)} aria-current={clipState === "current" ? "step" : undefined}>
         <span className="quest-dot" aria-hidden />
-        {readyToClip ? "Ready to clip" : "Check verdict"}
+        Check verdict
       </li>
     </ol>
   );

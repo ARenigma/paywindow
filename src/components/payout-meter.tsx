@@ -60,7 +60,7 @@ export function PayoutMeter({ power }: { power: PayoutPower }) {
           >
             <div
               className={`meter-fill ${power.fill >= 0.99 ? "meter-fill-maxed" : ""}`}
-              style={{ width: `${pct}%` }}
+              style={{ transform: `scaleX(${power.fill})` }}
             />
           </div>
           <p

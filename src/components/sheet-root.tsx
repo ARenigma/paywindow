@@ -25,7 +25,7 @@ export function SheetRoot({
   const [mounted, setMounted] = useState(open);
   const [show, setShow] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
-  const { panelRef } = useModalSheet(mounted && show, onClose);
+  const { panelRef } = useModalSheet({ mounted, visible: show, onClose });
 
   useEffect(() => {
     if (open) {
@@ -56,7 +56,14 @@ export function SheetRoot({
     }
 
     const onEnd = (event: TransitionEvent) => {
-      if (event.target !== panel || event.propertyName !== "translate") {
+      if (event.target !== panel) {
+        return;
+      }
+      if (
+        event.propertyName !== "translate" &&
+        event.propertyName !== "opacity" &&
+        event.propertyName !== "transform"
+      ) {
         return;
       }
       panel.removeEventListener("transitionend", onEnd);
@@ -105,6 +112,7 @@ export function SheetRoot({
       />
       <div
         ref={panelRef}
+        tabIndex={-1}
         className={`sheet-panel-motion glass-panel ${panelClassName}`}
         onClick={stopBubble}
       >

@@ -54,7 +54,7 @@ export function PoolsPanel({
           ariaLabel="Filter pools"
         />
       </div>
-      <ul className="pools-scroll min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-0.5">
+      <ul className="pools-scroll min-h-[8rem] flex-1 space-y-2 overflow-y-auto overscroll-contain pr-0.5">
         {campaigns.length === 0 ? (
           <li className="surface-card rounded-2xl px-4 py-8 text-center">
             <p className="text-sm font-semibold text-foreground">No pools here</p>
