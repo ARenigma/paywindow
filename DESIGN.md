@@ -29,7 +29,7 @@ Plain English verdicts: `DEAD POOL — SKIP`, `SUPER CROWDED`, `WORTH CLIPPING`.
 
 - Animated payout count-up, floating `+$` deltas, celebration burst, jackpot flash at max clip power.
 - Haptics via `navigator.vibrate` where supported (selection, success, jackpot, error); disabled when `prefers-reduced-motion`.
-- Mobile: 44px touch targets, `viewport-fit: cover` safe areas, sticky bottom CTA with live take-home, larger range thumb.
+- Mobile: fixed `100svh` app shell (no infinite page scroll); pools live in bottom sheet + desktop rail. Dock shows browse pools + live take-home. Views slider sits directly under the hero amount.
 - Quest strip (Adapty-style checklist): pick pool → set views → ready to clip.
 - Ambient hero glow (Kraken/Suno-style) keyed to verdict tone.
 - Radial clip-power ring on small screens (inspired by 21st Vo₂ progress cards).
@@ -38,5 +38,5 @@ Plain English verdicts: `DEAD POOL — SKIP`, `SUPER CROWDED`, `WORTH CLIPPING`.
 
 - Compact top bar + full-width paste field + lime primary button.
 - Payout hero: title, verdict pill, giant in-pocket amount, stat strip, view presets + slider.
-- Pool feed: tappable cards (verdict, pool left, rate, per clipper).
-- Pro waitlist: short copy, outline lime button, simple modal.
+- Pools: scroll only inside sheet / right rail — not on the main page.
+- Pro waitlist: header chip → modal sheet.
