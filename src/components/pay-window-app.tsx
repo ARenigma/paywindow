@@ -1,8 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { trackEvent } from "@/components/analytics-tracker";
+import { CelebrationBurst } from "@/components/celebration-burst";
 import { HealthBadgePill } from "@/components/health-badge";
+import { PayoutMeter } from "@/components/payout-meter";
+import { useAnimatedNumber } from "@/hooks/use-animated-number";
 import { formatBankWindowShort } from "@/lib/bank-window";
 import type { CampaignIndexRow } from "@/lib/db";
 import {
@@ -17,8 +27,10 @@ import {
   formatUsdPer1k,
 } from "@/lib/format";
 import { classifyHealth, dollarsPerCreator } from "@/lib/health";
+import { payoutPower } from "@/lib/payout-progress";
 import { calculatePayoutReceipt, creatorFeeLabel } from "@/lib/payout";
 import type { HealthBadge, ParsedCampaign } from "@/lib/types";
+import { verdictCheer, verdictForHealth } from "@/lib/verdict";
 
 type FilterKey = "all" | "worth" | "skip";
 
@@ -99,6 +111,15 @@ export function PayWindowApp({
   const [waitlistUrl, setWaitlistUrl] = useState("");
   const [waitlistMessage, setWaitlistMessage] = useState<string | null>(null);
   const [waitlistSubmitting, setWaitlistSubmitting] = useState(false);
+  const [activePoolId, setActivePoolId] = useState<string | null>(null);
+  const [celebrateBurst, setCelebrateBurst] = useState(false);
+  const [floatingDelta, setFloatingDelta] = useState<number | null>(null);
+  const prevNetRef = useRef<number | null>(null);
+
+  const triggerCelebrate = useCallback(() => {
+    setCelebrateBurst(true);
+    window.setTimeout(() => setCelebrateBurst(false), 800);
+  }, []);
 
   const inspect = useCallback(async (url: string, views: number) => {
     if (!url.trim()) {
@@ -120,6 +141,8 @@ export function PayWindowApp({
       }
       setResult(payload);
       setIsDemo(false);
+      setActivePoolId(payload.campaign.id);
+      triggerCelebrate();
       void trackEvent("inspect_campaign", { campaignId: payload.campaign.id });
       void trackEvent("calculate_payout", {
         campaignId: payload.campaign.id,
@@ -135,13 +158,14 @@ export function PayWindowApp({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [triggerCelebrate]);
 
   const applyDemo = useCallback((views: number) => {
     const demo = buildClientInspectPayload(DEMO_CAMPAIGN, views, true);
     setResult(toInspectResponse(demo));
     setIsDemo(true);
     setCampaignUrl(DEMO_CAMPAIGN.url);
+    setActivePoolId(DEMO_CAMPAIGN.id);
   }, []);
 
   const selectPool = useCallback(
@@ -258,6 +282,26 @@ export function PayWindowApp({
   const campaign = live?.campaign;
   const analytics = live?.analytics;
 
+  const verdictTone = analytics
+    ? verdictForHealth(analytics.health).tone
+    : "worth";
+  const power = receipt ? payoutPower(receipt) : null;
+  const netTakeHome = receipt?.netTakeHomeDollars;
+
+  useEffect(() => {
+    if (netTakeHome === undefined) {
+      return;
+    }
+    const prev = prevNetRef.current;
+    if (prev !== null && netTakeHome > prev + 0.5) {
+      setFloatingDelta(netTakeHome - prev);
+      const timer = window.setTimeout(() => setFloatingDelta(null), 900);
+      prevNetRef.current = netTakeHome;
+      return () => window.clearTimeout(timer);
+    }
+    prevNetRef.current = netTakeHome;
+  }, [netTakeHome]);
+
   return (
     <div className="min-h-dvh bg-canvas text-foreground">
       <div className="mx-auto max-w-lg px-4 pb-16 pt-4 md:max-w-2xl md:px-6 md:pt-6 lg:max-w-3xl">
@@ -283,7 +327,7 @@ export function PayWindowApp({
           <button
             type="submit"
             disabled={loading || !campaignUrl.trim()}
-            className="w-full rounded-2xl bg-lime py-3.5 text-sm font-bold text-black transition hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn-lime w-full rounded-2xl bg-lime py-3.5 text-sm font-bold text-black hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {loading ? "Loading pool…" : "Check my payout"}
           </button>
@@ -296,9 +340,10 @@ export function PayWindowApp({
 
         <section
           ref={heroRef}
-          className="scroll-mt-3 rounded-3xl bg-surface p-5 md:p-8"
+          className={`hero-card scroll-mt-3 rounded-3xl bg-surface p-5 md:p-8 hero-card-${verdictTone} ${live ? "hero-card-loaded" : ""} ${loading && !live ? "hero-loading" : ""} relative overflow-hidden`}
           aria-live="polite"
         >
+          <CelebrationBurst active={celebrateBurst} />
           {live && campaign && analytics && receipt && timeline ? (
             <>
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -311,17 +356,22 @@ export function PayWindowApp({
                       Example pool · paste a real link above
                     </p>
                   )}
+                  <p className="mt-2 text-xs font-medium text-muted">
+                    {verdictCheer(verdictForHealth(analytics.health).tone)}
+                  </p>
                 </div>
-                <HealthBadgePill badge={analytics.health} size="lg" />
+                <HealthBadgePill badge={analytics.health} size="lg" pop />
               </div>
 
               <p className="mt-6 text-sm font-medium text-muted">In your pocket</p>
-              <p
-                key={`${campaign.id}-${receipt.netTakeHomeDollars}-${receipt.expectedViews}`}
-                className="payout-settle mt-1 font-display text-[3.25rem] font-extrabold leading-none tracking-tight tabular-nums text-lime sm:text-[4.5rem] md:text-[5.25rem]"
-              >
-                {formatUsd(receipt.netTakeHomeDollars, 0)}
+              <p className="mt-1 font-display text-[3.25rem] font-extrabold leading-none tracking-tight tabular-nums text-lime sm:text-[4.5rem] md:text-[5.25rem]">
+                <AnimatedPayoutAmount net={receipt.netTakeHomeDollars} />
+                {floatingDelta !== null ? (
+                  <span className="delta-pop">+{formatUsd(floatingDelta, 0)}</span>
+                ) : null}
               </p>
+
+              {power ? <PayoutMeter power={power} /> : null}
 
               <p className="mt-4 text-sm leading-relaxed text-muted">
                 {payoutStoryLine(receipt)}{" "}
@@ -382,15 +432,19 @@ export function PayWindowApp({
           )}
 
           <ul className="space-y-3">
-            {filteredCampaigns.map((row) => (
-              <li key={row.id}>
+            {filteredCampaigns.map((row, index) => (
+              <li
+                key={row.id}
+                className="feed-stagger"
+                style={{ animationDelay: `${index * 55}ms` }}
+              >
                 <button
                   type="button"
                   onClick={() => {
                     selectPool(row.url, expectedViews);
                     scrollToHero();
                   }}
-                  className="w-full rounded-2xl bg-surface p-4 text-left transition hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
+                  className={`feed-card w-full rounded-2xl bg-surface p-4 text-left hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime ${activePoolId === row.id ? "feed-card-active" : ""}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <p className="font-medium leading-snug">{row.title}</p>
@@ -532,9 +586,9 @@ function CardViewsPicker({
             key={preset.label}
             type="button"
             onClick={() => setExpectedViews(preset.value)}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-bold tabular-nums transition ${
+            className={`pill-pop rounded-full px-3.5 py-1.5 text-xs font-bold tabular-nums ${
               expectedViews === preset.value
-                ? "bg-lime text-black"
+                ? "pill-pop-active bg-lime text-black"
                 : "bg-white/10 text-muted hover:text-foreground"
             }`}
           >
@@ -551,6 +605,11 @@ function CardViewsPicker({
           setExpectedViews(sliderToViews(Number(event.target.value)))
         }
         className="views-slider mt-4"
+        style={
+          {
+            "--slider-progress": `${sliderValue}%`,
+          } as CSSProperties
+        }
         aria-label="Expected views slider"
       />
     </div>
@@ -668,6 +727,18 @@ function ModalIntro() {
       <h4 className="font-display text-lg font-bold">Pro alerts</h4>
       <p className="mt-1 text-xs text-muted">Text or email when a pool is almost dry.</p>
     </div>
+  );
+}
+
+function AnimatedPayoutAmount({ net }: { net: number }) {
+  const animated = useAnimatedNumber(net);
+  return (
+    <span
+      key={`anim-${Math.round(net * 100)}`}
+      className="payout-settle inline-block"
+    >
+      {formatUsd(Math.round(animated), 0)}
+    </span>
   );
 }
 
