@@ -1,26 +1,17 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
-const inter = Inter({
-  variable: "--font-inter",
+const jakarta = Plus_Jakarta_Sans({
+  variable: "--font-jakarta",
   subsets: ["latin"],
-});
-
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-space-grotesk",
-  subsets: ["latin"],
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-jetbrains-mono",
-  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
 });
 
 export const metadata: Metadata = {
-  title: "PayWindow — Content Rewards payout clarity",
+  title: "PayWindow — What’s actually in your pocket",
   description:
-    "Real net payout, hold timeline, and budget health for Content Rewards clippers.",
+    "Paste a Content Rewards pool. See real take-home pay, how crowded it is, and when cash hits your bank.",
 };
 
 export default function RootLayout({
@@ -30,9 +21,15 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
-      <body
-        className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} antialiased`}
-      >
+      <body className={`${jakarta.variable} antialiased`}>
+        {/*
+THESIS: Money in your pocket is the product — not analytics chrome.
+OWN-WORLD: Near-black ground, electric lime money, oversized tabular payouts, plain verdict badges.
+STORY: Clipper lands, pastes or picks a pool, sees take-home pay update live, scrolls live pools.
+FIRST VIEWPORT: Compact bar, paste field, then giant payout hero with verdict + 3 stats + views picker.
+FORM: Consumer payout-first mobile shell — seed: brief-pinned-redesign-652c
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+*/}
         {children}
       </body>
     </html>

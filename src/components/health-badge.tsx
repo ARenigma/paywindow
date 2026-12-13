@@ -1,18 +1,24 @@
+import { verdictForHealth, verdictToneClasses } from "@/lib/verdict";
 import type { HealthBadge } from "@/lib/types";
 
-const STYLES: Record<HealthBadge, string> = {
-  ZOMBIE: "border-crimson/40 bg-crimson/10 text-crimson",
-  CROWDED: "border-amber/40 bg-amber/10 text-amber",
-  HEALTHY: "border-emerald/40 bg-emerald/10 text-emerald",
-};
+export function HealthBadgePill({
+  badge,
+  size = "sm",
+}: {
+  badge: HealthBadge | string;
+  size?: "sm" | "lg";
+}) {
+  const verdict = verdictForHealth(badge);
+  const sizeClass =
+    size === "lg"
+      ? "px-4 py-1.5 text-xs font-bold tracking-wide sm:text-sm"
+      : "px-2.5 py-0.5 text-[10px] font-bold tracking-wide sm:text-[11px]";
 
-export function HealthBadgePill({ badge }: { badge: HealthBadge | string }) {
-  const key = (badge in STYLES ? badge : "HEALTHY") as HealthBadge;
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold tracking-wide ${STYLES[key]}`}
+      className={`inline-flex items-center rounded-full border ${sizeClass} ${verdictToneClasses(verdict.tone)}`}
     >
-      {key}
+      {verdict.label}
     </span>
   );
 }

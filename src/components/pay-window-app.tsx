@@ -1,23 +1,26 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { trackEvent } from "@/components/analytics-tracker";
 import { HealthBadgePill } from "@/components/health-badge";
+import { formatBankWindowShort } from "@/lib/bank-window";
 import type { CampaignIndexRow } from "@/lib/db";
 import {
+  DEMO_CAMPAIGN,
+  buildClientInspectPayload,
+  demoIndexRow,
+  type ClientInspectPayload,
+} from "@/lib/demo-preview";
+import {
   formatCompactNumber,
-  formatPercent,
   formatUsd,
   formatUsdPer1k,
 } from "@/lib/format";
+import { classifyHealth, dollarsPerCreator } from "@/lib/health";
+import { calculatePayoutReceipt, creatorFeeLabel } from "@/lib/payout";
 import type { HealthBadge, ParsedCampaign } from "@/lib/types";
 
-type FilterKey =
-  | "all"
-  | "zombie"
-  | "healthy"
-  | "high_per_creator"
-  | "country_gated";
+type FilterKey = "all" | "worth" | "skip";
 
 interface InspectResponse {
   campaign: ParsedCampaign;
@@ -29,25 +32,7 @@ interface InspectResponse {
       | { kind: "computed"; dollarsPerDay: number; daysToEmpty: number }
       | { kind: "needs_snapshots"; message: "Needs 2+ snapshots" };
   };
-  payout: {
-    receipt: {
-      expectedViews: number;
-      ratePer1kDollars: number;
-      grossDollars: number;
-      afterClampDollars: number;
-      creatorFeeDollars: number;
-      netTakeHomeDollars: number;
-      minPayoutDollars: number;
-      maxPayoutDollars: number;
-    };
-    timeline: {
-      today: string;
-      earningPeriodEnds: string;
-      holdEnds: string;
-      earliestBank: string;
-      latestBank: string;
-    };
-  };
+  payout: ClientInspectPayload["payout"];
 }
 
 const VIEW_PRESETS = [
@@ -58,6 +43,38 @@ const VIEW_PRESETS = [
   { label: "1M", value: 1_000_000 },
 ] as const;
 
+const SLIDER_MIN = 5_000;
+const SLIDER_MAX = 2_000_000;
+
+function viewsToSlider(views: number): number {
+  const clamped = Math.min(SLIDER_MAX, Math.max(SLIDER_MIN, views));
+  const ratio = Math.log(clamped / SLIDER_MIN) / Math.log(SLIDER_MAX / SLIDER_MIN);
+  return Math.round(ratio * 100);
+}
+
+function sliderToViews(position: number): number {
+  const t = position / 100;
+  const raw = SLIDER_MIN * Math.pow(SLIDER_MAX / SLIDER_MIN, t);
+  return Math.round(raw / 500) * 500;
+}
+
+function payoutStoryLine(receipt: InspectResponse["payout"]["receipt"]): string {
+  let line = `${formatCompactNumber(receipt.expectedViews)} views → ${formatUsd(receipt.grossDollars)} gross`;
+  if (receipt.grossDollars !== receipt.afterClampDollars) {
+    line += ` → capped at ${formatUsd(receipt.afterClampDollars)}`;
+  }
+  line += ` → ${creatorFeeLabel()}`;
+  return line;
+}
+
+function toInspectResponse(demo: ClientInspectPayload): InspectResponse {
+  return {
+    campaign: demo.campaign,
+    analytics: demo.analytics,
+    payout: demo.payout,
+  };
+}
+
 interface PayWindowAppProps {
   initialCampaigns: CampaignIndexRow[];
   databaseConfigured: boolean;
@@ -67,11 +84,15 @@ export function PayWindowApp({
   initialCampaigns,
   databaseConfigured,
 }: PayWindowAppProps) {
+  const heroRef = useRef<HTMLDivElement>(null);
+  const bootedRef = useRef(false);
+
   const [campaignUrl, setCampaignUrl] = useState("");
   const [expectedViews, setExpectedViews] = useState(100_000);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<InspectResponse | null>(null);
+  const [isDemo, setIsDemo] = useState(initialCampaigns.length === 0);
   const [filter, setFilter] = useState<FilterKey>("all");
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitlistEmail, setWaitlistEmail] = useState("");
@@ -80,6 +101,9 @@ export function PayWindowApp({
   const [waitlistSubmitting, setWaitlistSubmitting] = useState(false);
 
   const inspect = useCallback(async (url: string, views: number) => {
+    if (!url.trim()) {
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -92,9 +116,10 @@ export function PayWindowApp({
         error?: string;
       };
       if (!response.ok) {
-        throw new Error(payload.error ?? "Inspect failed");
+        throw new Error(payload.error ?? "Could not load that pool");
       }
       setResult(payload);
+      setIsDemo(false);
       void trackEvent("inspect_campaign", { campaignId: payload.campaign.id });
       void trackEvent("calculate_payout", {
         campaignId: payload.campaign.id,
@@ -102,7 +127,9 @@ export function PayWindowApp({
       });
     } catch (inspectError) {
       const message =
-        inspectError instanceof Error ? inspectError.message : "Inspect failed";
+        inspectError instanceof Error
+          ? inspectError.message
+          : "Could not load that pool";
       setError(message);
       setResult(null);
     } finally {
@@ -110,22 +137,84 @@ export function PayWindowApp({
     }
   }, []);
 
+  const applyDemo = useCallback((views: number) => {
+    const demo = buildClientInspectPayload(DEMO_CAMPAIGN, views, true);
+    setResult(toInspectResponse(demo));
+    setIsDemo(true);
+    setCampaignUrl(DEMO_CAMPAIGN.url);
+  }, []);
+
+  const selectPool = useCallback(
+    (url: string, views: number) => {
+      setCampaignUrl(url);
+      if (url === DEMO_CAMPAIGN.url) {
+        applyDemo(views);
+        return;
+      }
+      void inspect(url, views);
+    },
+    [applyDemo, inspect],
+  );
+
+  useEffect(() => {
+    if (bootedRef.current) {
+      return;
+    }
+    bootedRef.current = true;
+
+    if (initialCampaigns.length > 0) {
+      selectPool(initialCampaigns[0].url, expectedViews);
+    } else {
+      applyDemo(expectedViews);
+    }
+    // Boot only once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const live = useMemo(() => {
+    if (!result) {
+      return null;
+    }
+    const receipt = calculatePayoutReceipt(
+      expectedViews,
+      result.campaign.payouts,
+      result.campaign.primaryRateCentsPer1k,
+    );
+    return {
+      campaign: result.campaign,
+      analytics: {
+        ...result.analytics,
+        health: classifyHealth(result.campaign),
+        dollarsPerCreator: dollarsPerCreator(
+          result.campaign.budgetRemainingCents,
+          result.campaign.creatorCount,
+        ),
+      },
+      payout: { ...result.payout, receipt },
+    };
+  }, [result, expectedViews]);
+
+  const feedSource = useMemo(() => {
+    return initialCampaigns.length > 0 ? initialCampaigns : [demoIndexRow()];
+  }, [initialCampaigns]);
+
   const filteredCampaigns = useMemo(() => {
-    return initialCampaigns.filter((row) => {
+    return feedSource.filter((row) => {
+      const badge = row.health_badge as HealthBadge;
       switch (filter) {
-        case "zombie":
-          return row.health_badge === "ZOMBIE";
-        case "healthy":
-          return row.health_badge === "HEALTHY";
-        case "high_per_creator":
-          return row.dollars_per_creator >= 50;
-        case "country_gated":
-          return row.geo_priced;
+        case "worth":
+          return badge === "HEALTHY";
+        case "skip":
+          return badge === "ZOMBIE";
         default:
           return true;
       }
     });
-  }, [filter, initialCampaigns]);
+  }, [feedSource, filter]);
+
+  const scrollToHero = () => {
+    heroRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -142,16 +231,14 @@ export function PayWindowApp({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: waitlistEmail,
-          campaignUrl: waitlistUrl || result?.campaign.url || null,
+          campaignUrl: waitlistUrl || live?.campaign.url || null,
         }),
       });
       const payload = (await response.json()) as { error?: string };
       if (!response.ok) {
         throw new Error(payload.error ?? "Waitlist submit failed");
       }
-      setWaitlistMessage(
-        "You're on the early-access waitlist. We'll email you before pools drain.",
-      );
+      setWaitlistMessage("You're on the list. We'll text or email before this pool dries up.");
       void trackEvent("waitlist_submit", {
         emailDomain: waitlistEmail.split("@")[1] ?? "",
       });
@@ -166,148 +253,194 @@ export function PayWindowApp({
     }
   };
 
-  const campaign = result?.campaign;
-  const analytics = result?.analytics;
-  const receipt = result?.payout.receipt;
-  const timeline = result?.payout.timeline;
+  const receipt = live?.payout.receipt;
+  const timeline = live?.payout.timeline;
+  const campaign = live?.campaign;
+  const analytics = live?.analytics;
 
   return (
     <div className="min-h-dvh bg-canvas text-foreground">
-      <div className="mx-auto max-w-6xl px-4 py-8 md:px-6 md:py-12">
-        <header className="mb-10 flex flex-col gap-4 md:mb-14 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-muted">
-              Independent analytics
-            </p>
-            <h1 className="font-display text-3xl font-semibold tracking-tight md:text-5xl">
-              PayWindow
-            </h1>
-            <p className="mt-2 max-w-xl text-sm text-muted md:text-base">
-              Real net payout, hold timeline, and budget health for Content Rewards
-              clippers — before you ship another clip.
-            </p>
+      <div className="mx-auto max-w-lg px-4 pb-16 pt-4 md:max-w-2xl md:px-6 md:pt-6 lg:max-w-3xl">
+        <header className="mb-4 flex items-center justify-between gap-3">
+          <div className="font-display text-lg font-extrabold tracking-tight md:text-xl">
+            PayWindow
           </div>
-          <div className="rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted">
-            <span className="font-mono text-foreground">Live inspector</span> always works.
-            {!databaseConfigured && (
-              <p className="mt-1">
-                Connect <code className="font-mono text-foreground">DATABASE_URL</code> and run{" "}
-                <code className="font-mono text-foreground">npm run snapshot</code> to populate the daily index.
-              </p>
-            )}
-          </div>
+          <p className="max-w-[11rem] text-right text-[11px] leading-snug text-muted md:max-w-none md:text-xs">
+            Real take-home pay for clip pools
+          </p>
         </header>
 
-        <section className="mb-12 rounded-2xl border border-border bg-card p-5 md:p-8">
-          <form onSubmit={onSubmit} className="space-y-5">
-            <div>
-              <label className="block text-sm text-muted" htmlFor="campaign-url">
-                Campaign URL
-              </label>
-              <input
-                id="campaign-url"
-                value={campaignUrl}
-                onChange={(event) => setCampaignUrl(event.target.value)}
-                placeholder="https://contentrewards.com/c/campaigns/…"
-                className="mt-2 w-full rounded-xl border border-border bg-canvas px-4 py-3 font-mono text-sm outline-none ring-emerald/30 focus:ring"
-              />
-            </div>
+        <form onSubmit={onSubmit} className="mb-5 space-y-2">
+          <label className="sr-only" htmlFor="campaign-url">
+            Paste campaign link
+          </label>
+          <UrlInput
+            id="campaign-url"
+            value={campaignUrl}
+            onChange={setCampaignUrl}
+            placeholder="Paste Content Rewards link…"
+          />
+          <button
+            type="submit"
+            disabled={loading || !campaignUrl.trim()}
+            className="w-full rounded-2xl bg-lime py-3.5 text-sm font-bold text-black transition hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {loading ? "Loading pool…" : "Check my payout"}
+          </button>
+          {error && (
+            <p className="text-sm text-crimson" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
 
-            <div>
-              <label className="block text-sm text-muted" htmlFor="expected-views">
-                Expected views per clip
-              </label>
-              <input
-                id="expected-views"
-                type="number"
-                min={0}
-                value={expectedViews}
-                onChange={(event) => setExpectedViews(Number(event.target.value))}
-                className="mt-2 w-full rounded-xl border border-border bg-canvas px-4 py-3 font-mono text-sm tabular-nums outline-none ring-emerald/30 focus:ring md:max-w-xs"
-              />
-              <div className="mt-3 flex flex-wrap gap-2">
-                {VIEW_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => setExpectedViews(preset.value)}
-                    className={`rounded-lg border px-3 py-1.5 font-mono text-xs tabular-nums transition ${
-                      expectedViews === preset.value
-                        ? "border-emerald/50 bg-emerald/10 text-emerald"
-                        : "border-border bg-canvas text-muted hover:text-foreground"
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
+        <section
+          ref={heroRef}
+          className="scroll-mt-3 rounded-3xl bg-surface p-5 md:p-8"
+          aria-live="polite"
+        >
+          {live && campaign && analytics && receipt && timeline ? (
+            <>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-foreground/90">
+                    {campaign.title}
+                  </p>
+                  {isDemo && (
+                    <p className="mt-0.5 text-[11px] text-muted">
+                      Example pool · paste a real link above
+                    </p>
+                  )}
+                </div>
+                <HealthBadgePill badge={analytics.health} size="lg" />
               </div>
-            </div>
 
-            <button
-              type="submit"
-              disabled={loading || !campaignUrl.trim()}
-              className="inline-flex items-center justify-center rounded-xl bg-emerald px-5 py-3 text-sm font-medium text-black transition hover:bg-emerald/90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {loading ? "Inspecting…" : "Inspect & calculate net payout"}
-            </button>
-            {error && (
-              <p className="text-sm text-crimson" role="alert">
-                {error}
+              <p className="mt-6 text-sm font-medium text-muted">In your pocket</p>
+              <p
+                key={`${campaign.id}-${receipt.netTakeHomeDollars}-${receipt.expectedViews}`}
+                className="payout-settle mt-1 font-display text-[3.25rem] font-extrabold leading-none tracking-tight tabular-nums text-lime sm:text-[4.5rem] md:text-[5.25rem]"
+              >
+                {formatUsd(receipt.netTakeHomeDollars, 0)}
               </p>
-            )}
-          </form>
 
-          {campaign && analytics && receipt && timeline && (
-            <div className="mt-8 grid gap-5 border-t border-border pt-8 lg:grid-cols-2">
-              <CardInspectorLeft
-                campaign={campaign}
-                analytics={analytics}
+              <p className="mt-4 text-sm leading-relaxed text-muted">
+                {payoutStoryLine(receipt)}{" "}
+                <span className="font-semibold text-foreground">
+                  = {formatUsd(receipt.netTakeHomeDollars)} in your pocket
+                </span>
+              </p>
+
+              <dl className="mt-8 grid grid-cols-3 gap-3 border-t border-border pt-6">
+                <StatCell
+                  label="Money left in pool"
+                  value={formatUsd(campaign.budgetRemainingCents / 100, 0)}
+                />
+                <StatCell
+                  label="Per clipper"
+                  value={formatUsd(analytics.dollarsPerCreator, 0)}
+                  hint={
+                    analytics.health === "CROWDED"
+                      ? "Crowded"
+                      : analytics.dollarsPerCreator >= 50
+                        ? "Roomy"
+                        : undefined
+                  }
+                />
+                <StatCell
+                  label="Hits your bank"
+                  value={formatBankWindowShort(timeline)}
+                />
+              </dl>
+
+              <CardViewsPicker
+                expectedViews={expectedViews}
+                setExpectedViews={setExpectedViews}
               />
-              <CardReceipt receipt={receipt} timeline={timeline} />
+            </>
+          ) : (
+            <div className="py-16 text-center text-sm text-muted">
+              {loading ? "Crunching your payout…" : "Paste a link to see your take-home pay."}
             </div>
           )}
         </section>
 
-        <IndexSection
-          databaseConfigured={databaseConfigured}
-          initialCampaigns={initialCampaigns}
-          filteredCampaigns={filteredCampaigns}
-          filter={filter}
-          setFilter={setFilter}
-          onRowClick={(url) => {
-            setCampaignUrl(url);
-            void inspect(url, expectedViews);
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
-        />
-
-        <section className="mb-16 rounded-2xl border border-border bg-card p-6 md:flex md:items-center md:justify-between md:gap-6">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-[0.18em] text-muted">
-              Early access waitlist
-            </p>
-            <h3 className="mt-1 font-display text-xl font-semibold">
-              $9/mo Pro — Alert me before a pool drains
-            </h3>
-            <p className="mt-2 max-w-xl text-sm text-muted">
-              Join the waitlist for budget-drain alerts on watched campaigns. No payment today —
-              this is an early-access list, not Stripe checkout.
-            </p>
+        <section className="mt-10">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <h2 className="font-display text-xl font-bold tracking-tight md:text-2xl">
+              Live pools right now
+            </h2>
+            <FeedFilter
+              filter={filter}
+              setFilter={setFilter}
+            />
           </div>
+
+          {!databaseConfigured && initialCampaigns.length === 0 && (
+            <p className="mb-3 text-xs text-muted">
+              Showing an example pool until the daily index is connected.
+            </p>
+          )}
+
+          <ul className="space-y-3">
+            {filteredCampaigns.map((row) => (
+              <li key={row.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectPool(row.url, expectedViews);
+                    scrollToHero();
+                  }}
+                  className="w-full rounded-2xl bg-surface p-4 text-left transition hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-medium leading-snug">{row.title}</p>
+                    <HealthBadgePill badge={row.health_badge} />
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                    <div>
+                      <p className="text-muted">Pool left</p>
+                      <p className="mt-0.5 font-semibold tabular-nums">
+                        {formatUsd(row.budget_remaining_cents / 100, 0)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted">Rate</p>
+                      <p className="mt-0.5 font-semibold tabular-nums">
+                        {formatUsdPer1k(row.primary_rate_cents_per_1k)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted">Per clipper</p>
+                      <p className="mt-0.5 font-semibold tabular-nums">
+                        {formatUsd(row.dollars_per_creator, 0)}
+                      </p>
+                    </div>
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="mt-12 rounded-2xl bg-surface p-5 md:p-6">
+          <h3 className="font-display text-lg font-bold">$9/mo Pro</h3>
+          <p className="mt-2 text-sm text-muted">
+            Get a text or email before a pool dries up. No charge today — just the waitlist.
+          </p>
           <button
             type="button"
             onClick={() => {
               setWaitlistOpen(true);
               void trackEvent("pro_alert_click");
             }}
-            className="mt-4 rounded-xl border border-emerald/40 bg-emerald/10 px-5 py-3 text-sm font-medium text-emerald md:mt-0"
+            className="mt-4 w-full rounded-2xl border border-lime/40 py-3 text-sm font-bold text-lime transition hover:bg-lime/10 sm:w-auto sm:px-6"
           >
-            Join Pro waitlist
+            Join waitlist
           </button>
         </section>
 
-        <footer className="border-t border-border pt-6 text-xs text-muted">
-          PayWindow is an independent analytics tool and is not affiliated with Content Rewards or Whop.
+        <footer className="mt-10 text-center text-[11px] leading-relaxed text-muted">
+          PayWindow is independent — not affiliated with Content Rewards or Whop.
         </footer>
       </div>
 
@@ -317,7 +450,7 @@ export function PayWindowApp({
           setWaitlistEmail={setWaitlistEmail}
           waitlistUrl={waitlistUrl}
           setWaitlistUrl={setWaitlistUrl}
-          placeholderUrl={result?.campaign.url}
+          placeholderUrl={live?.campaign.url}
           waitlistMessage={waitlistMessage}
           waitlistSubmitting={waitlistSubmitting}
           onClose={() => setWaitlistOpen(false)}
@@ -328,284 +461,132 @@ export function PayWindowApp({
   );
 }
 
-function CardInspectorLeft({
-  campaign,
-  analytics,
-}: {
-  campaign: ParsedCampaign;
-  analytics: InspectResponse["analytics"];
-}) {
-  return (
-    <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl font-semibold">{campaign.title}</h2>
-          <p className="mt-1 text-sm text-muted">
-            {campaign.statusLabel}
-            {analytics.launchAgeDays !== null
-              ? ` · ${analytics.launchAgeDays}d live`
-              : ""}
-          </p>
-        </div>
-        <HealthBadgePill badge={analytics.health} />
-      </div>
-
-      <div className="rounded-xl border border-border bg-canvas p-4">
-        <div className="mb-2 flex items-center justify-between text-xs text-muted">
-          <span>Budget health</span>
-          <span className="font-mono tabular-nums">
-            {formatUsd(campaign.budgetRemainingCents / 100)} left /{" "}
-            {formatUsd(campaign.budgetTotalCents / 100)}
-          </span>
-        </div>
-        <div className="h-2 overflow-hidden rounded-full bg-white/10">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-emerald to-amber"
-            style={{ width: `${Math.min(100, campaign.percentUsed)}%` }}
-          />
-        </div>
-        <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted">
-          <span className="font-mono tabular-nums">
-            {formatPercent(campaign.percentUsed)} used
-          </span>
-          <span className="font-mono tabular-nums">
-            ${analytics.dollarsPerCreator.toFixed(2)}/creator
-          </span>
-          <span className="font-mono tabular-nums">
-            {analytics.burnRate.kind === "computed"
-              ? `${formatUsd(analytics.burnRate.dollarsPerDay)}/day · ~${analytics.burnRate.daysToEmpty.toFixed(1)}d to empty`
-              : analytics.burnRate.message}
-          </span>
-        </div>
-      </div>
-
-      <div className="grid gap-2 text-sm">
-        <p className="text-muted">Platform rates (before fees)</p>
-        {campaign.payouts.map((payout) => (
-          <div
-            key={payout.platform}
-            className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3 py-2"
-          >
-            <span className="capitalize">{payout.platform}</span>
-            <span className="font-mono tabular-nums">
-              {formatUsdPer1k(payout.rateCentsPer1k)}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      {campaign.geoRates && campaign.geoRates.tiers.length > 0 && (
-        <div className="rounded-xl border border-border bg-canvas p-4">
-          <p className="mb-2 text-sm text-muted">Country-gated tiers</p>
-          <div className="space-y-2 text-xs">
-            {campaign.geoRates.tiers.slice(0, 6).map((tier) => (
-              <div
-                key={`${tier.platform}-${tier.label}-${tier.countries.join("-")}`}
-                className="flex items-center justify-between gap-3 border-b border-border/60 pb-2 last:border-0"
-              >
-                <span className="text-muted">
-                  {tier.platform.toUpperCase()} · {tier.label} ({tier.countries.join(", ")})
-                </span>
-                <span className="font-mono tabular-nums">
-                  {tier.rateCentsPer1k > 0
-                    ? formatUsdPer1k(tier.rateCentsPer1k)
-                    : "Not paid"}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CardReceipt({
-  receipt,
-  timeline,
-}: {
-  receipt: InspectResponse["payout"]["receipt"];
-  timeline: InspectResponse["payout"]["timeline"];
-}) {
-  return (
-    <div className="rounded-xl border border-border bg-canvas p-5">
-      <h3 className="font-display text-lg font-semibold">Net payout receipt</h3>
-      <div className="mt-4 space-y-2 font-mono text-sm tabular-nums">
-        <ReceiptLine
-          label="Expected views"
-          value={formatCompactNumber(receipt.expectedViews)}
-        />
-        <ReceiptLine
-          label="Gross payout (CPM)"
-          value={formatUsd(receipt.grossDollars)}
-        />
-        <ReceiptLine
-          label="After min/max clamp"
-          value={formatUsd(receipt.afterClampDollars)}
-        />
-        <ReceiptLine
-          label="10% creator fee"
-          value={`-${formatUsd(receipt.creatorFeeDollars)}`}
-        />
-        <ReceiptLine
-          label="Net take-home"
-          value={formatUsd(receipt.netTakeHomeDollars)}
-          emphasize
-        />
-      </div>
-      <p className="mt-3 text-xs text-muted">
-        Min/max per clip: {formatUsd(receipt.minPayoutDollars)} –{" "}
-        {formatUsd(receipt.maxPayoutDollars)}
-      </p>
-
-      <h4 className="mt-6 text-sm font-medium">Earliest cash-in-bank timeline</h4>
-      <ol className="mt-2 space-y-1 text-xs text-muted">
-        <li>Today · {timeline.today}</li>
-        <li>7-day CPM earning period ends · {timeline.earningPeriodEnds}</li>
-        <li>3-day hold ends · {timeline.holdEnds}</li>
-        <li>
-          Whop withdrawal (3–5 business days) · {timeline.earliestBank} –{" "}
-          {timeline.latestBank}
-        </li>
-      </ol>
-
-      <div className="mt-6 rounded-xl border border-amber/30 bg-amber/10 p-4 text-xs text-amber">
-        <p className="font-medium">Rule traps</p>
-        <ul className="mt-2 list-disc space-y-1 pl-4">
-          <li>30-minute post-to-submit deadline after your clip goes live.</li>
-          <li>Rejected clips cannot be resubmitted — double-check requirements first.</li>
-        </ul>
-      </div>
-    </div>
-  );
-}
-
-function ReceiptLine({
+function StatCell({
   label,
   value,
-  emphasize = false,
+  hint,
 }: {
   label: string;
   value: string;
-  emphasize?: boolean;
+  hint?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <span className={emphasize ? "text-emerald" : "text-muted"}>{label}</span>
-      <span className={emphasize ? "text-emerald" : ""}>{value}</span>
+    <div>
+      <dt className="text-[10px] font-medium uppercase tracking-wide text-muted sm:text-[11px]">
+        {label}
+      </dt>
+      <dd className="mt-1 text-sm font-bold tabular-nums sm:text-base">
+        {value}
+        {hint ? (
+          <span className="mt-0.5 block text-[10px] font-medium text-amber">{hint}</span>
+        ) : null}
+      </dd>
     </div>
   );
 }
 
-function IndexSection({
-  databaseConfigured,
-  initialCampaigns,
-  filteredCampaigns,
-  filter,
-  setFilter,
-  onRowClick,
+function UrlInput({
+  id,
+  value,
+  onChange,
+  placeholder,
 }: {
-  databaseConfigured: boolean;
-  initialCampaigns: CampaignIndexRow[];
-  filteredCampaigns: CampaignIndexRow[];
-  filter: FilterKey;
-  setFilter: (value: FilterKey) => void;
-  onRowClick: (url: string) => void;
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
 }) {
   return (
-    <section className="mb-12">
-      <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <h2 className="font-display text-2xl font-semibold">Daily campaign index</h2>
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
-              ["all", "All"],
-              ["zombie", "Zombie Traps"],
-              ["healthy", "Healthy Pools"],
-              ["high_per_creator", "High $/Creator"],
-              ["country_gated", "Country-Gated"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setFilter(key)}
-              className={`rounded-lg border px-3 py-1.5 text-xs ${
-                filter === key
-                  ? "border-foreground/30 bg-foreground/10 text-foreground"
-                  : "border-border text-muted hover:text-foreground"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+    <input
+      id={id}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={placeholder}
+      className="w-full rounded-2xl border border-border bg-canvas px-4 py-3.5 text-sm outline-none ring-lime/40 transition focus:border-lime/50 focus:ring-2"
+      autoComplete="off"
+      inputMode="url"
+    />
+  );
+}
 
-      {!databaseConfigured ? (
-        <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted">
-          No snapshot database yet. Paste any live campaign URL above, or configure Neon and run the snapshotter to backfill the public index.
-        </div>
-      ) : initialCampaigns.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted">
-          Database is connected but empty. Run{" "}
-          <code className="font-mono text-foreground">npm run migrate</code> then{" "}
-          <code className="font-mono text-foreground">npm run snapshot -- --limit=25</code> to seed rows.
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-          <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-border text-xs uppercase tracking-wide text-muted">
-              <tr>
-                {[
-                  "Campaign",
-                  "Status",
-                  "$/1K",
-                  "Budget left / total",
-                  "% used",
-                  "Creators",
-                  "$/creator",
-                  "Health",
-                ].map((heading) => (
-                  <th key={heading} className="px-4 py-3 font-medium">
-                    {heading}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filteredCampaigns.map((row) => (
-                <tr
-                  key={row.id}
-                  className="cursor-pointer border-b border-border/70 transition hover:bg-white/[0.03]"
-                  onClick={() => onRowClick(row.url)}
-                >
-                  <td className="max-w-[220px] px-4 py-3 font-medium">{row.title}</td>
-                  <td className="px-4 py-3 text-muted">{row.status_label}</td>
-                  <td className="px-4 py-3 font-mono tabular-nums">
-                    {formatUsdPer1k(row.primary_rate_cents_per_1k)}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs tabular-nums">
-                    {formatUsd(row.budget_remaining_cents / 100)} /{" "}
-                    {formatUsd(row.budget_total_cents / 100)}
-                  </td>
-                  <td className="px-4 py-3 font-mono tabular-nums">
-                    {formatPercent(row.percent_used)}
-                  </td>
-                  <td className="px-4 py-3 font-mono tabular-nums">{row.creator_count}</td>
-                  <td className="px-4 py-3 font-mono tabular-nums">
-                    {formatUsd(row.dollars_per_creator)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <HealthBadgePill badge={row.health_badge} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+function CardViewsPicker({
+  expectedViews,
+  setExpectedViews,
+}: {
+  expectedViews: number;
+  setExpectedViews: (value: number) => void;
+}) {
+  const sliderValue = viewsToSlider(expectedViews);
+
+  return (
+    <div className="mt-8 border-t border-border pt-6">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-sm font-medium">If your clip gets…</p>
+        <p className="text-sm font-bold tabular-nums text-lime">
+          {formatCompactNumber(expectedViews)} views
+        </p>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {VIEW_PRESETS.map((preset) => (
+          <button
+            key={preset.label}
+            type="button"
+            onClick={() => setExpectedViews(preset.value)}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-bold tabular-nums transition ${
+              expectedViews === preset.value
+                ? "bg-lime text-black"
+                : "bg-white/10 text-muted hover:text-foreground"
+            }`}
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        value={sliderValue}
+        onChange={(event) =>
+          setExpectedViews(sliderToViews(Number(event.target.value)))
+        }
+        className="views-slider mt-4"
+        aria-label="Expected views slider"
+      />
+    </div>
+  );
+}
+
+function FeedFilter({
+  filter,
+  setFilter,
+}: {
+  filter: FilterKey;
+  setFilter: (value: FilterKey) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {(
+        [
+          ["all", "All"],
+          ["worth", "Worth it"],
+          ["skip", "Skip"],
+        ] as const
+      ).map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => setFilter(key)}
+          className={`rounded-full px-3 py-1 text-xs font-semibold ${
+            filter === key
+              ? "bg-white/12 text-foreground"
+              : "text-muted hover:text-foreground"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -631,23 +612,20 @@ function WaitlistModal({
   onSubmit: (event: React.FormEvent) => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 md:items-center">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 sm:items-center">
       <form
-        className="w-full max-w-md rounded-2xl border border-border bg-card p-6"
+        className="w-full max-w-md rounded-3xl bg-surface p-6"
         onSubmit={onSubmit}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h4 className="font-display text-lg font-semibold">Pro alert waitlist</h4>
-            <p className="mt-1 text-xs text-muted">Early access only · no charge yet</p>
-          </div>
+          <ModalIntro />
           <button
             type="button"
             className="text-muted hover:text-foreground"
             onClick={onClose}
             aria-label="Close"
           >
-            ✕
+            <CloseIcon />
           </button>
         </div>
         <label className="block text-xs text-muted" htmlFor="waitlist-email">
@@ -659,27 +637,55 @@ function WaitlistModal({
           required
           value={waitlistEmail}
           onChange={(event) => setWaitlistEmail(event.target.value)}
-          className="mt-1 w-full rounded-xl border border-border bg-canvas px-3 py-2 text-sm outline-none ring-emerald/30 focus:ring"
+          className="mt-1 w-full rounded-xl border border-border bg-canvas px-3 py-2.5 text-sm outline-none ring-lime/30 focus:ring-2"
         />
         <label className="mt-3 block text-xs text-muted" htmlFor="waitlist-campaign">
-          Campaign to watch (optional)
+          Pool to watch (optional)
         </label>
         <input
           id="waitlist-campaign"
           value={waitlistUrl}
           onChange={(event) => setWaitlistUrl(event.target.value)}
           placeholder={placeholderUrl ?? "https://contentrewards.com/c/campaigns/…"}
-          className="mt-1 w-full rounded-xl border border-border bg-canvas px-3 py-2 font-mono text-xs outline-none ring-emerald/30 focus:ring"
+          className="mt-1 w-full rounded-xl border border-border bg-canvas px-3 py-2.5 text-xs outline-none ring-lime/30 focus:ring-2"
         />
         {waitlistMessage && <p className="mt-3 text-xs text-muted">{waitlistMessage}</p>}
         <button
           type="submit"
           disabled={waitlistSubmitting}
-          className="mt-4 w-full rounded-xl bg-emerald px-4 py-2.5 text-sm font-medium text-black disabled:opacity-50"
+          className="mt-4 w-full rounded-2xl bg-lime py-3 text-sm font-bold text-black disabled:opacity-50"
         >
-          {waitlistSubmitting ? "Saving…" : "Join waitlist"}
+          {waitlistSubmitting ? "Saving…" : "Notify me"}
         </button>
       </form>
     </div>
+  );
+}
+
+function ModalIntro() {
+  return (
+    <div>
+      <h4 className="font-display text-lg font-bold">Pro alerts</h4>
+      <p className="mt-1 text-xs text-muted">Text or email when a pool is almost dry.</p>
+    </div>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden
+    >
+      <path
+        d="M5 5l10 10M15 5 5 15"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
